@@ -1,4 +1,5 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm'
+import { isBlocked } from '../auth/factors.js'
 import { Hono, type Context } from 'hono'
 import { forgetVersionFiles } from '../artifacts.js'
 import { audit } from '../audit.js'
@@ -92,7 +93,7 @@ const NOT_FOUND = { error: 'Not found' }
 async function managedOrg(c: Context<AuthEnv>): Promise<string | null> {
   const orgId = c.req.param('orgId') ?? ''
   const user = c.get('user')!
-  if (!env.selfHosted || !UUID_RE.test(orgId) || user.blockedOrgs.includes(orgId)) return null
+  if (!env.selfHosted || !UUID_RE.test(orgId) || isBlocked(user.blockedOrgs, orgId)) return null
   const [row] = await db
     .select({ role: schema.memberships.role })
     .from(schema.memberships)

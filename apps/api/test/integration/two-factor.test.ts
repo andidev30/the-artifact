@@ -7,6 +7,7 @@ import { db, schema } from '../../src/db/index.js'
 import { env } from '../../src/env.js'
 import { sendSignInLink } from '../../src/mail.js'
 import { Authenticator } from './authenticator.js'
+import { enableEnterprise, removeTestSigningKeys } from './enterprise.js'
 import { addMember, call, callTool, connectAgent, createOrg, createPage, createUser, mcpRequest, sessionCookie, type TestUser } from './helpers.js'
 
 const PASSWORD = 'correct horse battery'
@@ -27,6 +28,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  env.selfHosted = false
+  removeTestSigningKeys()
 })
 
 // The last session cookie a response sets: renewing the old session can come first
@@ -536,6 +539,34 @@ describe('every first factor asks for the second', () => {
 })
 
 describe('organizations that require two-factor sign-in', () => {
+  it('keep a blocked member out whatever the case of the organization id', async () => {
+    env.selfHosted = true
+    await enableEnterprise()
+    const owner = await createUser()
+    const coOwner = await createUser()
+    const org = await createOrg(owner, 'Acme Inc', 'acme')
+    await addMember(org.id, coOwner, 'owner')
+    await enrolTotp(owner)
+    await call(`/api/organizations/${org.id}`, { method: 'PATCH', cookie: owner.cookie, json: { requireTwoFactor: true } })
+
+    for (const id of [org.id, org.id.toUpperCase()]) {
+      for (const url of [
+        `/api/artifacts?workspace=${id}`,
+        `/api/folders?workspace=${id}`,
+        `/api/organizations/${id}`,
+        `/api/organizations/${id}/audit-log`,
+        `/api/organizations/${id}/retention`,
+        `/api/organizations/${id}/webhooks`,
+        `/api/exports?organizationId=${id}`,
+      ]) {
+        const res = await call(url, { cookie: coOwner.cookie })
+        expect([403, 404], `${url} answered ${res.status}`).toContain(res.status)
+      }
+      const token = await call('/api/me/access-tokens', { cookie: coOwner.cookie, json: { name: 'CI', organizationId: id } })
+      expect(token.status).toBe(403)
+    }
+  })
+
   it('only owners and admins with a second factor turn it on', async () => {
     const owner = await createUser()
     const member = await createUser()

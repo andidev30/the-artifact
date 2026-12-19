@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, ilike, lt, sql, type SQL } from 'drizzle-orm'
+import { isBlocked } from '../auth/factors.js'
 import { Hono, type Context } from 'hono'
 import { likeTerm } from '../artifacts.js'
 import { AUDIT_ACTIONS, type AuditAction, type AuditEntry, type AuditStore } from '../audit.js'
@@ -66,7 +67,7 @@ auditLog.use(requireUser)
 auditLog.use(async (c, next) => {
   const orgId = c.req.param('orgId') ?? ''
   const user = c.get('user')!
-  if (!UUID_RE.test(orgId) || user.blockedOrgs.includes(orgId)) return c.json({ error: 'Not found' }, 404)
+  if (!UUID_RE.test(orgId) || isBlocked(user.blockedOrgs, orgId)) return c.json({ error: 'Not found' }, 404)
   const [member] = await db
     .select({ role: schema.memberships.role })
     .from(schema.memberships)

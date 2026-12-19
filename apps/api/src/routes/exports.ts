@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import { isBlocked } from '../auth/factors.js'
 import { Hono, type Context } from 'hono'
 import { audit } from '../audit.js'
 import { requireUser, type AuthEnv, type SessionUser } from '../auth/session.js'
@@ -31,7 +32,7 @@ const BUCKET_LINK_SECONDS = 300
 
 // The organization when this person owns it and may use it
 async function ownedOrganization(user: SessionUser, organizationId: string): Promise<{ slug: string; name: string } | null> {
-  if (!UUID_RE.test(organizationId) || user.blockedOrgs.includes(organizationId)) return null
+  if (!UUID_RE.test(organizationId) || isBlocked(user.blockedOrgs, organizationId)) return null
   const [row] = await db
     .select({ role: schema.memberships.role, slug: schema.organizations.slug, name: schema.organizations.name })
     .from(schema.memberships)

@@ -2,7 +2,7 @@ import { and, asc, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { deleteCookie } from 'hono/cookie'
 import { hashPassword, passwordProblem, verifyPassword } from '../auth/password.js'
-import { twoFactorRequiredError } from '../auth/factors.js'
+import { isBlocked, twoFactorRequiredError } from '../auth/factors.js'
 import { recentSignInOnly, requireRecentSignIn, requireUser, startSession, type AuthEnv } from '../auth/session.js'
 import { track } from '../analytics.js'
 import { securityLog } from '../audit.js'
@@ -151,7 +151,7 @@ settings.post('/access-tokens', recentSignInOnly('create an access token'), asyn
             .where(and(eq(schema.memberships.userId, user.id), eq(schema.memberships.organizationId, organizationId)))
         : []
     if (!member) return c.json({ error: 'You are not a member of that organization.', field: 'organizationId' }, 400)
-    if (user.blockedOrgs.includes(organizationId as string))
+    if (isBlocked(user.blockedOrgs, organizationId as string))
       return c.json({ ...(await twoFactorRequiredError(organizationId as string)), field: 'organizationId' }, 403)
   }
   const busy = await limitRequest(c, 'access-token', user.id, 'You have created a lot of access tokens in a short time.')

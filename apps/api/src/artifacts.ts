@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isBlocked } from './auth/factors.js'
 import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import { track } from './analytics.js'
 import { audit } from './audit.js'
@@ -60,7 +61,7 @@ export function parseArtifactRef(ref: string): string {
 // count as not being a member, in the web app, for agents and for content links (src/auth/factors.ts).
 // Nor are they one outside the workspace a token acts in (inScope).
 async function roleIn(viewer: Viewer, organizationId: string) {
-  if (viewer.blockedOrgs?.includes(organizationId) || !inScope(viewer, organizationId)) return null
+  if (isBlocked(viewer.blockedOrgs, organizationId) || !inScope(viewer, organizationId)) return null
   const userId = viewer.id
   const [m] = await db
     .select({ role: schema.memberships.role })
@@ -830,7 +831,7 @@ export async function editableIds(viewer: Viewer, artifacts: Artifact[]): Promis
   for (const s of shares) ids.add(s.artifactId)
 
   const orgIds = [
-    ...new Set(rest.map((a) => a.organizationId).filter((id): id is string => id !== null && !viewer.blockedOrgs?.includes(id) && inScope(viewer, id))),
+    ...new Set(rest.map((a) => a.organizationId).filter((id): id is string => id !== null && !isBlocked(viewer.blockedOrgs, id) && inScope(viewer, id))),
   ]
   if (orgIds.length) {
     const roles = await db
