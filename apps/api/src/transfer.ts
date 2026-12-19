@@ -60,7 +60,10 @@ async function organizationName(id: string | null): Promise<string | null> {
 
 // The workspace `key` names for this person to publish to, whose Personal workspace is `personalOf`'s.
 // Organizations they aren't in look the same as ones that don't exist.
-export async function publishTarget(actor: Actor, key: unknown, personalOf: string): Promise<Workspace> {
+export async function publishTarget(actor: Actor, given: unknown, personalOf: string): Promise<Workspace> {
+  // Ids are compared as text with blockedOrgs and stored ids, which are lower case; Postgres matches
+  // a uuid in any case, so an id in upper case would pass the membership check but not the block
+  const key = typeof given === 'string' && UUID_RE.test(given) ? given.toLowerCase() : given
   if (key === 'personal') {
     const ws = { userId: personalOf, organizationId: null }
     if (!(await belongsTo(actor, ws))) throw new TransferError("Only the page's owner can move it to their personal workspace.", 403)

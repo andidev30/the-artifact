@@ -56,7 +56,8 @@ export function listChoices(entries: WorkspaceEntry[]): string {
 // as an organization id for publishTarget to check. Names that match nothing are left for it to refuse.
 export async function resolveWorkspaceKey(actor: Actor, key: string): Promise<string> {
   const k = key.trim()
-  if (k.toLowerCase() === 'personal' || UUID_RE.test(k)) return k.toLowerCase() === 'personal' ? 'personal' : k
+  // Lower case, as stored: ids are compared as text with blockedOrgs and the page's own workspace
+  if (k.toLowerCase() === 'personal' || UUID_RE.test(k)) return k.toLowerCase()
   const named = (await workspacesOf(actor)).filter((w) => w.organizationId && w.name.trim().toLowerCase() === k.toLowerCase())
   if (named.length > 1) {
     throw new WorkspaceChoiceError(`You are in more than one organization called "${k}". Name it by its id:\n${listChoices(named)}`)

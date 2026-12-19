@@ -589,6 +589,17 @@ describe('organizations that require two-factor sign-in', () => {
     expect((await callTool(everywhere, 'list_workspaces', {})).text).toContain(`${org.id} (Acme Inc, member): requires two-factor sign-in`)
     const blocked = await callTool(everywhere, 'publish_artifact', { title: 'X', html: '<p>x</p>', workspace: org.id })
     expect(blocked).toMatchObject({ isError: true, text: expect.stringContaining('Acme Inc requires two-factor sign-in') })
+    // The same id in upper case is the same organization, and as closed
+    const upper = org.id.toUpperCase()
+    for (const [tool, args] of [
+      ['publish_artifact', { title: 'X', html: '<p>x</p>', workspace: upper }],
+      ['list_artifacts', { workspace: upper }],
+      ['list_folders', { workspace: upper }],
+      ['duplicate_artifact', { artifact_id: linkPage.slug, workspace: upper }],
+    ] as const) {
+      expect(await callTool(everywhere, tool, args)).toMatchObject({ isError: true, text: expect.stringContaining('requires two-factor sign-in') })
+    }
+    expect(await db.select().from(schema.artifacts).where(eq(schema.artifacts.ownerId, member.id))).toHaveLength(0)
     expect(await callTool(everywhere, 'get_artifact', { artifact_id: page.slug })).toMatchObject({ isError: true })
     // Personal is the only workspace it can publish to now, so it needs no naming
     expect((await callTool(everywhere, 'publish_artifact', { title: 'X', html: '<p>x</p>' })).isError).toBe(false)

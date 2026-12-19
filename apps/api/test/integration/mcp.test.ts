@@ -414,6 +414,9 @@ describe('choosing a workspace per call', () => {
     const again = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), folder: 'Reports' })
     expect(again.isError).toBe(false)
     expect(again.text).toContain('Folder: Reports')
+    // Ids match whatever their case
+    const upper = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), workspace: org.id.toUpperCase() })
+    expect(upper.isError).toBe(false)
     const elsewhere = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), workspace: 'personal' })
     expect(elsewhere).toMatchObject({ isError: true, text: expect.stringContaining('This page is in another workspace') })
     expect((await callTool(token, 'update_files', { artifact_id: slugFrom(byName.text), files: [{ path: 'a.css', content: 'p{}' }] })).isError).toBe(false)
@@ -460,6 +463,7 @@ describe('choosing a workspace per call', () => {
     const res = await callTool(token, 'publish_artifact', { title: 'X', html: HTML })
     expect(await workspaceOf(res.text)).toBe(org.id)
     expect((await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: 'acme' })).isError).toBe(false)
+    expect((await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: org.id.toUpperCase() })).isError).toBe(false)
     const other = await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: 'personal' })
     expect(other).toMatchObject({ isError: true, text: expect.stringContaining('This token publishes to Acme only') })
     const listed = await callTool(token, 'list_workspaces', {})
