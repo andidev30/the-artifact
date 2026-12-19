@@ -244,7 +244,7 @@ async function accountJson(userId: string, exportedAt: string) {
   const agents = await db
     .select({
       name: schema.oauthClients.name,
-      workspace: schema.organizations.name,
+      workspace: sql<string | null>`case when ${schema.oauthTokens.allWorkspaces} then 'All workspaces' else ${schema.organizations.name} end`,
       connectedAt: sql<Date>`min(${schema.oauthTokens.createdAt})`.mapWith(schema.oauthTokens.createdAt),
       lastUsedAt: sql<Date | null>`max(${schema.oauthTokens.lastUsedAt})`.mapWith(schema.oauthTokens.lastUsedAt),
     })
@@ -252,7 +252,7 @@ async function accountJson(userId: string, exportedAt: string) {
     .innerJoin(schema.oauthClients, eq(schema.oauthTokens.clientId, schema.oauthClients.id))
     .leftJoin(schema.organizations, eq(schema.oauthTokens.organizationId, schema.organizations.id))
     .where(and(eq(schema.oauthTokens.userId, userId), gt(schema.oauthTokens.expiresAt, new Date())))
-    .groupBy(schema.oauthClients.id, schema.oauthClients.name, schema.organizations.name)
+    .groupBy(schema.oauthClients.id, schema.oauthClients.name, schema.organizations.name, schema.oauthTokens.allWorkspaces)
   const tokens = await db
     .select({
       name: schema.accessTokens.name,

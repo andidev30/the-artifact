@@ -8,6 +8,7 @@ import { ENTRY_PATH, MAX_TOTAL_BYTES, type FileInput } from '../files.js'
 import { hit, rule, tooManyRequests, waitText, windowText } from '../limits.js'
 import { authenticateBearer, type McpAuth } from '../oauth/server.js'
 import { hasControlChars, MAX_VERSION } from '../validation.js'
+import { chooseWorkspace, WorkspaceChoiceError, workspacesOf } from '../workspaces.js'
 
 // POST /api/publish: publishing without an MCP client, for CI jobs and scripts (and the CLI that
 // builds on it), with an access token from settings as the bearer token. Takes what publish_artifact
@@ -16,12 +17,12 @@ import { hasControlChars, MAX_VERSION } from '../validation.js'
 // to remove, as update_files does. docs/publishing.md documents it; keep it stable.
 
 const VISIBILITIES = new Set<Visibility>(['private', 'organization', 'link'])
-const FIELDS = new Set(['title', 'artifact_id', 'visibility', 'folder', 'mode', 'base_version'])
+const FIELDS = new Set(['title', 'artifact_id', 'visibility', 'folder', 'workspace', 'mode', 'base_version'])
 
 // Base64 in JSON makes files a third larger, plus room for the rest of the body
 const MAX_BODY = Math.ceil((MAX_TOTAL_BYTES * 4) / 3) + 1024 * 1024
 
-type Common = { files: FileInput[]; artifact_id?: string; visibility?: Visibility; folder?: string }
+type Common = { files: FileInput[]; artifact_id?: string; visibility?: Visibility; folder?: string; workspace?: string }
 type Input =
   | (Common & { mode: 'publish'; title: string; html: string })
   | (Common & { mode: 'update'; artifact_id: string; title?: string; remove: string[]; base_version?: number })
@@ -33,6 +34,7 @@ type Raw = {
   artifact_id?: unknown
   visibility?: unknown
   folder?: unknown
+  workspace?: unknown
   mode?: unknown
   remove?: unknown
   base_version?: unknown
@@ -82,6 +84,7 @@ function checkInput(raw: Raw): Input {
     artifact_id: optionalString(raw.artifact_id, 'artifact_id') || undefined,
     visibility: visibility as Visibility | undefined,
     folder: optionalString(raw.folder, 'folder'),
+    workspace: optionalString(raw.workspace, 'workspace')?.trim() || undefined,
   }
   const remove = removals(raw.remove)
   const base = baseVersion(raw.base_version)
@@ -99,7 +102,7 @@ function checkInput(raw: Raw): Input {
   return { ...common, mode, title, html: raw.html }
 }
 
-// { title, html, files: [{ path, content, encoding }], artifact_id, visibility, folder }, as in publish_artifact,
+// { title, html, files: [{ path, content, encoding }], artifact_id, workspace, visibility, folder }, as in publish_artifact,
 // or with mode "update" { artifact_id, files, remove, base_version } and optionally the rest, as in update_files
 async function fromJson(c: Context): Promise<Input> {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
@@ -111,7 +114,7 @@ async function fromJson(c: Context): Promise<Input> {
   return checkInput({ ...body, files: files as FileInput[] })
 }
 
-// Fields title, artifact_id, visibility and folder, and one file part per file of the page, named by
+// Fields title, artifact_id, workspace, visibility and folder, and one file part per file of the page, named by
 // its path: index.html for the page itself, css/site.css, img/logo.png... That is what curl sends for
 // -F 'index.html=@report/index.html' -F 'img/logo.png=@report/img/logo.png'. For an update, also mode,
 // base_version and a remove field per path to remove.
@@ -193,11 +196,15 @@ publishApi.post(
     }
 
     try {
+      const actor = { id: auth.userId, email: auth.email, blockedOrgs: auth.blockedOrgs }
+      // A new page goes to the workspace named (or the token's one); a new version stays where its page is
+      const organizationId = input.artifact_id && !input.workspace ? undefined : await chooseWorkspace(actor, auth.workspace, input.workspace)
       const target = {
         userId: auth.userId,
         email: auth.email,
         blockedOrgs: auth.blockedOrgs,
-        organizationId: auth.organizationId,
+        scope: auth.workspace,
+        organizationId,
         clientName: auth.clientName,
         title: input.title,
         files: input.files,
@@ -222,13 +229,16 @@ publishApi.post(
     } catch (err) {
       if (err instanceof VersionConflictError) return c.json({ error: err.message, field: 'base_version' }, 409)
       if (err instanceof PublishError) return c.json({ error: err.message }, 400)
+      if (err instanceof WorkspaceChoiceError) return c.json({ error: err.message, field: 'workspace' }, 400)
       throw err
     }
   },
 )
 
-// GET /api/whoami: who a bearer token acts for and in which workspace, so the CLI and scripts can
-// check a token before relying on it. Bearer tokens only, like POST /api/publish.
+// GET /api/whoami: who a bearer token acts for and in which workspaces, so the CLI and scripts can
+// check a token before relying on it. Bearer tokens only, like POST /api/publish. workspace is the
+// token's one workspace; for a connection to every workspace it names none (id null, as for Personal,
+// which CLIs before 0.7 only print), and workspaces lists them.
 export const whoamiApi = new Hono()
 
 whoamiApi.get('/', async (c) => {
@@ -236,13 +246,16 @@ whoamiApi.get('/', async (c) => {
   const auth = await authenticateBearer(header)
   if (!auth) return unauthorized(c, Boolean(header))
   const [user] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, auth.userId))
-  const [org] = auth.organizationId
-    ? await db.select({ name: schema.organizations.name }).from(schema.organizations).where(eq(schema.organizations.id, auth.organizationId))
-    : []
+  const all = await workspacesOf({ id: auth.userId, email: auth.email, blockedOrgs: auth.blockedOrgs })
+  const scope = auth.workspace
+  const listed = (scope ? all.filter((w) => w.organizationId === scope.organizationId) : all).filter((w) => !w.blocked)
+  const own = scope ? (listed[0] ?? { organizationId: scope.organizationId, name: 'Personal' }) : null
   return c.json({
     email: auth.email,
     name: user?.name ?? null,
-    workspace: { id: auth.organizationId, name: org?.name ?? 'Personal' },
+    workspace: own ? { id: own.organizationId, name: own.name } : { id: null, name: 'all your workspaces' },
+    workspaces: listed.map((w) => ({ id: w.organizationId, name: w.name })),
+    all_workspaces: !scope,
     client: auth.clientName,
   })
 })

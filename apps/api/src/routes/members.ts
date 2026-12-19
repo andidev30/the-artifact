@@ -2,7 +2,7 @@ import { and, asc, count, eq, gt, isNull, notExists, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { track } from '../analytics.js'
 import { audit } from '../audit.js'
-import { hasSecondFactor, twoFactorRequiredError } from '../auth/factors.js'
+import { hasSecondFactor, isBlocked, twoFactorRequiredError } from '../auth/factors.js'
 import { hashPassword, passwordProblem } from '../auth/password.js'
 import { hashToken, randomToken, requireUser, startSession, type AuthEnv } from '../auth/session.js'
 import { createPasswordAccount, userExists } from '../auth/users.js'
@@ -138,7 +138,7 @@ members.use(requireUser)
 members.use(async (c, next) => {
   const orgId = c.req.param('orgId') ?? ''
   const user = c.get('user')!
-  if (!user.blockedOrgs.includes(orgId)) return next()
+  if (!isBlocked(user.blockedOrgs, orgId)) return next()
   const leaving = c.req.method === 'DELETE' && c.req.path.endsWith(`/members/${user.id}`)
   if (leaving) return next()
   return c.json(await twoFactorRequiredError(orgId), 403)

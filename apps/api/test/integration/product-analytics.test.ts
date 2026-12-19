@@ -93,6 +93,7 @@ describe('product events on the hosted service', () => {
     expect((await call(`/api/artifacts/${theirs.slug}`, { method: 'PATCH', cookie: colleague.cookie, json: { visibility: 'organization' } })).status).toBe(200)
     // A new page open to its organization by default isn't a share anybody chose
     const quiet = await createUser()
+    await addMember(org.id, quiet, 'member')
     await createPage(quiet, { organizationId: org.id })
     const rows = (await events()).filter((r) => r.event === 'page_shared')
     expect(rows.map((r) => [r.userId, r.detail])).toEqual([

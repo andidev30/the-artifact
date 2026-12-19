@@ -236,7 +236,7 @@ describe('tokens for one workspace', () => {
   it("don't carry organization roles or ownership into another workspace", async () => {
     const page = await orgPage('organization')
     const own = await createPage(people.admin, { organizationId: orgId })
-    const personal = (await connectAgent(people.admin)).access_token
+    const personal = (await connectAgent(people.admin, null)).access_token
     for (const [tool, args] of [
       ['get_artifact', {}],
       ['rename_artifact', { title: 'Renamed' }],

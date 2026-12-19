@@ -31,7 +31,8 @@ async function withFiles(owner: TestUser, organizationId: string | null = null) 
   return publish({
     userId: owner.id,
     email: owner.email,
-    organizationId,
+    scope: { organizationId: organizationId },
+    organizationId: organizationId,
     clientName: 'test-client',
     title: 'Plan',
     html: '<!doctype html><link rel="stylesheet" href="style.css"><h1>v1</h1>',
@@ -47,6 +48,7 @@ describe('duplicating a page', () => {
     await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test-client',
       title: 'Plan',
@@ -155,7 +157,7 @@ describe('duplicating a page', () => {
   it('works over MCP, into the connected workspace or another one', async () => {
     const owner = await createUser()
     const org = await createOrg(owner)
-    const token = (await connectAgent(owner)).access_token
+    const token = (await connectAgent(owner, null)).access_token
     const source = await createPage(owner, { title: 'Notes' })
 
     const here = await callTool(token, 'duplicate_artifact', { artifact_id: source.slug })
@@ -282,7 +284,16 @@ describe('moving a page to another workspace', () => {
     const owner = await createUser()
     const org = await createOrg(owner)
     const source = await createPage(owner, { organizationId: org.id })
-    await publish({ userId: owner.id, email: owner.email, organizationId: org.id, clientName: 't', title: 'Page', html: '<p>2</p>', slug: source.slug })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: org.id },
+      organizationId: org.id,
+      clientName: 't',
+      title: 'Page',
+      html: '<p>2</p>',
+      slug: source.slug,
+    })
     await createPage(owner)
     env.workspaceQuota.versions = 2
     const res = await move(owner, source.slug, { workspace: 'personal' })
@@ -311,7 +322,16 @@ describe('moving a page to another workspace', () => {
     const org = await createOrg(owner)
     const source = await createPage(owner)
     for (const n of [2, 3]) {
-      await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Page', html: `<p>${n}</p>`, slug: source.slug })
+      await publish({
+        userId: owner.id,
+        email: owner.email,
+        scope: { organizationId: null },
+        organizationId: null,
+        clientName: 't',
+        title: 'Page',
+        html: `<p>${n}</p>`,
+        slug: source.slug,
+      })
     }
     await call(`/api/organizations/${org.id}/retention`, { method: 'PUT', cookie: owner.cookie, json: { keepVersions: 1 } })
     await pruneRetention()
@@ -324,7 +344,7 @@ describe('moving a page to another workspace', () => {
   it('works over MCP, keeping move_artifact for folders', async () => {
     const owner = await createUser()
     const org = await createOrg(owner)
-    const token = (await connectAgent(owner)).access_token
+    const token = (await connectAgent(owner, null)).access_token
     const source = await createPage(owner, { title: 'Draft' })
 
     const moved = await callTool(token, 'move_artifact', { artifact_id: source.slug, workspace: org.id, folder: 'Plans' })

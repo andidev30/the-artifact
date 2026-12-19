@@ -2,7 +2,19 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
-import { callTool, canUpload, type PageContent, publishByUpload, publishPage, type Published, StorageUnreachable, VERSION, whoami } from './api.ts'
+import {
+  type Auth,
+  callTool,
+  canUpload,
+  type PageContent,
+  publishByUpload,
+  publishPage,
+  type Published,
+  StorageUnreachable,
+  VERSION,
+  type WhoAmI,
+  whoami,
+} from './api.ts'
 import { browserLogin, resolveAuth, resolveServer, revoke } from './auth.ts'
 import { type Env, normalizeServer, readCredentials, readLink, saveLink, type Saved, updateCredentials, LINK_FILE } from './config.ts'
 import { CliError, SignedOutError, UsageError } from './errors.ts'
@@ -29,11 +41,11 @@ Usage: the-artifact <command> [options]
 
 Commands:
   publish <folder|file.html>   Publish a page, or a new version of one, and print its link
-  list                         List the pages in your workspace
+  list                         List the pages in a workspace
   share <page>                 Change who can open a page, or share it with people by email
   login                        Sign in with the browser, or save an access token (--with-token)
   logout                       Sign out of a server
-  whoami                       Show who you're signed in as, and in which workspace
+  whoami                       Show who you're signed in as, and the workspaces you can publish to
 
 Options for every command:
   --server <url>    Your server, e.g. https://artifact.example.com (or THE_ARTIFACT_URL). Default: the hosted service
@@ -55,7 +67,9 @@ Options:
   --id <page>            Publish a new version of this page (its id or link)
   --entry <path>         The HTML file in the folder that is the page. Default: index.html
   --visibility <who>     restricted, organization or link
-  --folder <name>        File the page into this folder of the workspace ("" for no folder)
+  --workspace <name>     Where a new page goes: personal, or an organization's name or id.
+                         Needed when you have more than one workspace
+  --folder <name>        File the page into this folder of its workspace ("" for no folder)
   --ignore <glob>        Leave out matching files; repeat for more (e.g. --ignore '*.map')
   --only <path>          Send only this file (or glob) and keep the page's other files as they are;
                          repeat for more (e.g. --only data.json). Needs --id or a saved page
@@ -67,9 +81,10 @@ Options:
   --dry-run              List what would be sent, and send nothing`,
   list: `Usage: the-artifact list [options]
 
-Lists the pages in the workspace you're signed in to, most recently updated first.
+Lists the pages in a workspace, most recently updated first.
 
 Options:
+  --workspace <name> personal, or an organization's name or id. Needed when you have more than one
   --query <words>    Only pages whose title contains this, or whose text has these words
   --folder <name>    Only pages in this folder ("" for pages in no folder)
   --tag <tag>        Only pages with this tag
@@ -102,7 +117,7 @@ Options:
 Removes the saved sign-in for the server, and disconnects it on the server.`,
   whoami: `Usage: the-artifact whoami [options]
 
-Shows the account and workspace the CLI publishes as, and checks that the sign-in still works.`,
+Shows the account the CLI publishes as and the workspaces it can publish to, and checks that the sign-in still works.`,
 }
 
 const GLOBAL: ParseArgsConfig['options'] = {
@@ -119,6 +134,7 @@ const OPTIONS: Record<string, ParseArgsConfig['options']> = {
     entry: { type: 'string' },
     visibility: { type: 'string' },
     folder: { type: 'string' },
+    workspace: { type: 'string' },
     ignore: { type: 'string', multiple: true },
     only: { type: 'string', multiple: true },
     remove: { type: 'string', multiple: true },
@@ -128,7 +144,14 @@ const OPTIONS: Record<string, ParseArgsConfig['options']> = {
     poll: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
   },
-  list: { query: { type: 'string' }, folder: { type: 'string' }, tag: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' } },
+  list: {
+    workspace: { type: 'string' },
+    query: { type: 'string' },
+    folder: { type: 'string' },
+    tag: { type: 'string' },
+    limit: { type: 'string' },
+    cursor: { type: 'string' },
+  },
   share: {
     visibility: { type: 'string' },
     expires: { type: 'string' },
@@ -268,7 +291,7 @@ async function publish(io: Io, parsed: Parsed) {
   const id = await pageToPublish(io, values, given, target, server)
   log(`${id ? 'Publishing a new version of' : 'Publishing'} "${title}": ${describePage(collected)}.`)
 
-  const page = await publishPage(auth, { title, html, files, id, visibility, folder: str(values, 'folder') })
+  const page = await publishPage(auth, { title, html, files, id, visibility, folder: str(values, 'folder'), workspace: str(values, 'workspace') })
   if (values.save) await saveLink(io.cwd, target, { id: page.id, server })
   log(publishedLine(page, values.save ? ` Saved in ${LINK_FILE}; publishing this path again updates it.` : ''))
   // The link alone on stdout, so `url=$(the-artifact publish dist)` works
@@ -314,7 +337,16 @@ async function update(io: Io, { positionals, values }: Parsed) {
 
   const html = some.entry ? await readFile(some.entry.abs) : undefined
   const files = await Promise.all(some.files.map(async (f) => ({ path: f.path, content: await readFile(f.abs) })))
-  const page = await publishPage(auth, { title, html, files, id, visibility, folder: str(values, 'folder'), update: { remove } })
+  const page = await publishPage(auth, {
+    title,
+    html,
+    files,
+    id,
+    visibility,
+    folder: str(values, 'folder'),
+    workspace: str(values, 'workspace'),
+    update: { remove },
+  })
   if (values.save) await saveLink(io.cwd, target, { id: page.id, server })
   log(
     `Published version ${page.version} of "${page.title}" (${ACCESS_LABEL[page.visibility] ?? page.visibility}${page.folder ? `, in ${page.folder}` : ''}); its other files are as they were.` +
@@ -330,6 +362,7 @@ async function watchAndPublish(io: Io, values: Values, given: string, target: st
   if (!info) throw new CliError(`There is no file or folder at ${given}.`)
   const server = await resolveServer(str(values, 'server'), io.env)
   const auth = await resolveAuth(server, { token: str(values, 'token'), env: io.env })
+  await checkWorkspaceSupport(auth, values)
   const log = (line: string) => io.stderr.write(`${line}\n`)
   const state = {
     id: await pageToPublish(io, values, given, target, server),
@@ -351,9 +384,9 @@ async function watchAndPublish(io: Io, values: Values, given: string, target: st
     const fingerprint = hash.digest('hex')
     if (state.published && fingerprint === state.fingerprint) return
 
-    // Visibility and folder go with the first publish only, so changing them in the app meanwhile sticks
+    // Visibility, folder and workspace go with the first publish only, so changing them in the app meanwhile sticks
     const page: PageContent = { title, html, files, id: state.id }
-    if (!state.published) Object.assign(page, { visibility, folder: str(values, 'folder') })
+    if (!state.published) Object.assign(page, { visibility, folder: str(values, 'folder'), workspace: str(values, 'workspace') })
     log(`${state.id ? 'Publishing a new version of' : 'Publishing'} "${title}": ${describePage(collected)}.`)
     state.uploads ??= await canUpload(auth).catch(() => false)
     let result: Published & { uploaded?: number }
@@ -423,8 +456,9 @@ async function list(io: Io, { positionals, values }: Parsed) {
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) throw new UsageError('--limit is a number from 1 to 100.')
   const server = await resolveServer(str(values, 'server'), io.env)
   const auth = await resolveAuth(server, { token: str(values, 'token'), env: io.env })
+  await checkWorkspaceSupport(auth, values)
   const args: Record<string, unknown> = {}
-  for (const key of ['query', 'folder', 'tag', 'cursor']) if (str(values, key) !== undefined) args[key] = str(values, key)
+  for (const key of ['workspace', 'query', 'folder', 'tag', 'cursor']) if (str(values, key) !== undefined) args[key] = str(values, key)
   if (limit !== undefined) args.limit = limit
   const { text, structured } = await callTool(auth, 'list_artifacts', args)
   const listed = structured as Listed | undefined
@@ -512,7 +546,7 @@ async function login(io: Io, { positionals, values }: Parsed) {
     c.servers[server] = saved
     c.default = server
   })
-  print(io, values, { server, ...me }, `Signed in to ${server} as ${me.email}, publishing to ${me.workspace.name}.`)
+  print(io, values, { server, ...me }, `Signed in to ${server} as ${me.email}, ${publishesTo(me)}.`)
   if (io.env.THE_ARTIFACT_TOKEN) io.stderr.write('THE_ARTIFACT_TOKEN is set, and is used instead of this sign-in until you unset it.\n')
 }
 
@@ -538,7 +572,26 @@ async function whoamiCommand(io: Io, { positionals, values }: Parsed) {
   const auth = await resolveAuth(server, { token: str(values, 'token'), env: io.env })
   const me = await whoami(auth)
   const via = auth.source === 'env' ? ' (THE_ARTIFACT_TOKEN)' : auth.source === 'flag' ? ' (--token)' : ''
-  print(io, values, { server, ...me }, `${me.email} in ${me.workspace.name} on ${server}${via}`)
+  const line = me.all_workspaces ? `${me.email} on ${server}${via}, ${publishesTo(me)}` : `${me.email} in ${me.workspace.name} on ${server}${via}`
+  print(io, values, { server, ...me }, line)
+}
+
+// Servers before 1.3 drop tool arguments they don't know, so --workspace sent over MCP (list, and
+// publishing by upload) would be ignored there and the page would land in, or be listed from, the
+// sign-in's workspace. Their whoami has no all_workspaces, so ask first.
+async function checkWorkspaceSupport(auth: Auth, values: Values) {
+  if (str(values, 'workspace') === undefined) return
+  const me = await whoami(auth)
+  if (me.all_workspaces === undefined) {
+    throw new CliError(`${auth.server} doesn't support --workspace yet. Update it to 1.3.0 or later, or leave out --workspace to use ${me.workspace.name}.`)
+  }
+}
+
+// A sign-in that reaches every workspace lists them; a token for one (or an older server) names it
+function publishesTo(me: WhoAmI): string {
+  if (!me.all_workspaces || !me.workspaces) return `publishing to ${me.workspace.name}`
+  const names = me.workspaces.map((w) => (w.id ? `${w.name} (${w.id})` : 'personal'))
+  return names.length > 1 ? `publishing to ${names.join(', ')}; name one with --workspace` : 'publishing to your personal workspace'
 }
 
 const COMMANDS: Record<string, (io: Io, parsed: Parsed) => Promise<void>> = { publish, list, share, login, logout, whoami: whoamiCommand }

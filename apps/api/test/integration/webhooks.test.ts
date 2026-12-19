@@ -125,7 +125,16 @@ describe('events', () => {
     expect(r.body).not.toContain('secret content')
 
     // A new version, and a restore, are published versions too
-    await publish({ userId: owner.id, email: owner.email, organizationId: o.id, clientName: 't', title: 'Quarterly report', slug: page.slug, html: '<p>2</p>' })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: o.id },
+      organizationId: o.id,
+      clientName: 't',
+      title: 'Quarterly report',
+      slug: page.slug,
+      html: '<p>2</p>',
+    })
     await restoreVersion(page, 1, owner.id)
     expect(received.map((x) => JSON.parse(x.body).version)).toEqual([1, 2, 3])
   })

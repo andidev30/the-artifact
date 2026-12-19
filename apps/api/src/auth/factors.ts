@@ -40,6 +40,13 @@ export async function blockedOrganizations(userId: string): Promise<string[]> {
   return required.map((o) => o.id)
 }
 
+// Whether blockedOrganizations closes this organization. Ids come from URLs, bodies and agents in any
+// case, and Postgres matches a uuid in any case, so a text comparison with the stored (lower case) ids
+// would let an id in upper case through every membership check but not this one.
+export function isBlocked(blockedOrgs: readonly string[] | undefined, organizationId: string | null | undefined): boolean {
+  return Boolean(organizationId && blockedOrgs?.includes(organizationId.toLowerCase()))
+}
+
 // What to answer when someone tries to use an organization they are blocked from
 export async function twoFactorRequiredError(organizationId: string) {
   const [org] = await db.select({ name: schema.organizations.name }).from(schema.organizations).where(eq(schema.organizations.id, organizationId))

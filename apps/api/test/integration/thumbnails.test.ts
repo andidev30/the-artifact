@@ -167,7 +167,17 @@ describe.skipIf(!hasChrome)('rendering in headless Chrome', { timeout: 30_000 },
   }
 
   async function publishSite(owner: TestUser, html: string, files: { path: string; content: string }[] = [], visibility: 'private' | 'link' = 'private') {
-    return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html, files, visibility })
+    return publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'Site',
+      html,
+      files,
+      visibility,
+    })
   }
 
   it('renders after publishing, in the background, and serves it with access checks', async () => {
@@ -203,7 +213,16 @@ describe.skipIf(!hasChrome)('rendering in headless Chrome', { timeout: 30_000 },
 
     // Old versions' thumbnails are for editors; restoring reuses the screenshot
     await publishSite(owner, '<h1>v2</h1>').then(() =>
-      publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html: '<h1>v2</h1>', slug: page.slug }),
+      publish({
+        userId: owner.id,
+        email: owner.email,
+        scope: { organizationId: null },
+        organizationId: null,
+        clientName: 't',
+        title: 'Site',
+        html: '<h1>v2</h1>',
+        slug: page.slug,
+      }),
     )
     await thumbnailQueueIdle()
     expect((await call(url, { cookie: viewer.cookie })).status).toBe(404)

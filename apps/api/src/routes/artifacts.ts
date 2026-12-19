@@ -23,7 +23,7 @@ import {
   rename,
   restoreVersion,
 } from '../artifacts.js'
-import { twoFactorRequiredError } from '../auth/factors.js'
+import { isBlocked, twoFactorRequiredError } from '../auth/factors.js'
 import { requireUser, type AuthEnv } from '../auth/session.js'
 import { commentCounts, type CommentCount } from '../comments.js'
 import { belongsTo, canFile, fileInto, folderIn, workspaceOf } from '../folders.js'
@@ -111,7 +111,7 @@ artifacts.get('/', requireUser, async (c) => {
 
     const organizationId = workspace === 'personal' ? null : workspace
     const ws = { userId: user.id, organizationId }
-    if (organizationId && user.blockedOrgs.includes(organizationId)) return c.json(await twoFactorRequiredError(organizationId), 403)
+    if (organizationId && isBlocked(user.blockedOrgs, organizationId)) return c.json(await twoFactorRequiredError(organizationId), 403)
     if (!(await belongsTo(user, ws))) return c.json({ error: 'Not found' }, 404)
     const folderParam = c.req.query('folder')
     let folder: string | null | undefined

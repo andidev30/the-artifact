@@ -33,8 +33,13 @@ test('someone sent an organization page before joining joins from the page that 
 
   await signUpPersonal(page, ownerEmail)
   const org = await createHostedOrganization(ownerEmail, 'Page Co', slug)
-  const token = await connectAgent(page, org.id)
-  const pageSlug = await publishViaMcp(page.request, token, { title: 'Team plan', html: '<!doctype html><h1>Team plan</h1>', visibility: 'organization' })
+  const token = await connectAgent(page)
+  const pageSlug = await publishViaMcp(page.request, token, {
+    workspace: org.id,
+    title: 'Team plan',
+    html: '<!doctype html><h1>Team plan</h1>',
+    visibility: 'organization',
+  })
   const invited = await page.request.post(`/api/organizations/${org.id}/invitations`, { headers: fromApp(page), data: { email: guestEmail, role: 'member' } })
   expect(invited.status()).toBe(201)
 

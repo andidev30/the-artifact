@@ -7,21 +7,8 @@ import { db, schema } from '../../src/db/index.js'
 import { env } from '../../src/env.js'
 import { sendSignInLink } from '../../src/mail.js'
 import { Authenticator } from './authenticator.js'
-import {
-  addMember,
-  call,
-  callTool,
-  connectAgent,
-  createOrg,
-  createPage,
-  createUser,
-  mcpRequest,
-  pkcePair,
-  registerClient,
-  sessionCookie,
-  startAuthorize,
-  type TestUser,
-} from './helpers.js'
+import { enableEnterprise, removeTestSigningKeys } from './enterprise.js'
+import { addMember, call, callTool, connectAgent, createOrg, createPage, createUser, mcpRequest, sessionCookie, type TestUser } from './helpers.js'
 
 const PASSWORD = 'correct horse battery'
 const STEP = 30_000
@@ -41,6 +28,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  env.selfHosted = false
+  removeTestSigningKeys()
 })
 
 // The last session cookie a response sets: renewing the old session can come first
@@ -550,6 +539,34 @@ describe('every first factor asks for the second', () => {
 })
 
 describe('organizations that require two-factor sign-in', () => {
+  it('keep a blocked member out whatever the case of the organization id', async () => {
+    env.selfHosted = true
+    await enableEnterprise()
+    const owner = await createUser()
+    const coOwner = await createUser()
+    const org = await createOrg(owner, 'Acme Inc', 'acme')
+    await addMember(org.id, coOwner, 'owner')
+    await enrolTotp(owner)
+    await call(`/api/organizations/${org.id}`, { method: 'PATCH', cookie: owner.cookie, json: { requireTwoFactor: true } })
+
+    for (const id of [org.id, org.id.toUpperCase()]) {
+      for (const url of [
+        `/api/artifacts?workspace=${id}`,
+        `/api/folders?workspace=${id}`,
+        `/api/organizations/${id}`,
+        `/api/organizations/${id}/audit-log`,
+        `/api/organizations/${id}/retention`,
+        `/api/organizations/${id}/webhooks`,
+        `/api/exports?organizationId=${id}`,
+      ]) {
+        const res = await call(url, { cookie: coOwner.cookie })
+        expect([403, 404], `${url} answered ${res.status}`).toContain(res.status)
+      }
+      const token = await call('/api/me/access-tokens', { cookie: coOwner.cookie, json: { name: 'CI', organizationId: id } })
+      expect(token.status).toBe(403)
+    }
+  })
+
   it('only owners and admins with a second factor turn it on', async () => {
     const owner = await createUser()
     const member = await createUser()
@@ -598,12 +615,25 @@ describe('organizations that require two-factor sign-in', () => {
     expect(token.status).toBe(403)
     expect(await token.json()).toMatchObject({ code: 'two_factor_required', field: 'organizationId' })
 
-    // Connecting an agent to it waits too
-    const client = await registerClient()
-    const requestId = await startAuthorize(client.client_id, pkcePair().challenge)
-    const consent = await (await call(`/api/oauth/requests/${requestId}`, { cookie: member.cookie })).json()
-    expect(consent.workspaces[0]).toEqual({ id: org.id, name: 'Acme Inc', blocked: true })
-    expect((await call(`/api/oauth/requests/${requestId}/approve`, { cookie: member.cookie, json: { organizationId: org.id } })).status).toBe(403)
+    // A new connection works, but not in it
+    const everywhere = (await connectAgent(member, undefined, 'zed')).access_token
+    expect((await callTool(everywhere, 'list_workspaces', {})).text).toContain(`${org.id} (Acme Inc, member): requires two-factor sign-in`)
+    const blocked = await callTool(everywhere, 'publish_artifact', { title: 'X', html: '<p>x</p>', workspace: org.id })
+    expect(blocked).toMatchObject({ isError: true, text: expect.stringContaining('Acme Inc requires two-factor sign-in') })
+    // The same id in upper case is the same organization, and as closed
+    const upper = org.id.toUpperCase()
+    for (const [tool, args] of [
+      ['publish_artifact', { title: 'X', html: '<p>x</p>', workspace: upper }],
+      ['list_artifacts', { workspace: upper }],
+      ['list_folders', { workspace: upper }],
+      ['duplicate_artifact', { artifact_id: linkPage.slug, workspace: upper }],
+    ] as const) {
+      expect(await callTool(everywhere, tool, args)).toMatchObject({ isError: true, text: expect.stringContaining('requires two-factor sign-in') })
+    }
+    expect(await db.select().from(schema.artifacts).where(eq(schema.artifacts.ownerId, member.id))).toHaveLength(0)
+    expect(await callTool(everywhere, 'get_artifact', { artifact_id: page.slug })).toMatchObject({ isError: true })
+    // Personal is the only workspace it can publish to now, so it needs no naming
+    expect((await callTool(everywhere, 'publish_artifact', { title: 'X', html: '<p>x</p>' })).isError).toBe(false)
 
     // Agents and access tokens for it are refused, and the rest can't reach its pages
     expect((await mcpRequest(agent.access_token, 'tools/list')).status).toBe(401)

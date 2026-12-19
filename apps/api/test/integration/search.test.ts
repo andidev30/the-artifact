@@ -55,6 +55,7 @@ describe('searching inside pages', () => {
     await publish({
       userId: me.id,
       email: me.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test',
       title: 'Site',
@@ -71,7 +72,16 @@ describe('searching inside pages', () => {
   it('searches the current version only, and follows restores', async () => {
     const me = await createUser()
     const page = await createPage(me, { title: 'Plan', html: '<p>Kangaroo</p>' })
-    await publish({ userId: me.id, email: me.email, organizationId: null, clientName: 'test', title: 'Plan', html: '<p>Wombat</p>', slug: page.slug })
+    await publish({
+      userId: me.id,
+      email: me.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 'test',
+      title: 'Plan',
+      html: '<p>Wombat</p>',
+      slug: page.slug,
+    })
     expect(await titles(me, 'kangaroo')).toEqual([])
     expect(await titles(me, 'wombat')).toEqual(['Plan'])
 

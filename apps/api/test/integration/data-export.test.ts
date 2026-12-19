@@ -26,6 +26,7 @@ async function site(owner: TestUser, html: string, opts: { slug?: string; organi
   return publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: opts.organizationId ?? null },
     organizationId: opts.organizationId ?? null,
     clientName: 'test-client',
     title: opts.title ?? 'Signups by week',
@@ -132,7 +133,7 @@ describe('exporting an account', () => {
     expect(account.signIn.password).toBe(true)
     expect(account.organizations).toEqual([expect.objectContaining({ name: 'Acme Inc', role: 'owner' })])
     expect(account.accessTokens).toEqual([expect.objectContaining({ name: 'CI deploy', workspace: 'Personal' })])
-    expect(account.connectedAgents).toEqual([expect.objectContaining({ name: 'claude-code', workspace: 'Personal' })])
+    expect(account.connectedAgents).toEqual([expect.objectContaining({ name: 'claude-code', workspace: 'All workspaces' })])
     expect(account.sessions.length).toBeGreaterThan(0)
 
     const page = parse(files, `pages/${mine.slug}/page.json`)
@@ -218,6 +219,7 @@ describe('exporting an account', () => {
     let page = await publish({
       userId: me.id,
       email: me.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test-client',
       title: 'Big',
@@ -228,6 +230,7 @@ describe('exporting an account', () => {
       page = await publish({
         userId: me.id,
         email: me.email,
+        scope: { organizationId: null },
         organizationId: null,
         clientName: 'test-client',
         title: 'Big',

@@ -17,6 +17,7 @@ function site(owner: TestUser, opts: { visibility?: 'private' | 'link'; slug?: s
   return publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: null },
     organizationId: null,
     clientName: 'test-client',
     title: 'Cached',

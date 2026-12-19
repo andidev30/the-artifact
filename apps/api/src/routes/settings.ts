@@ -2,7 +2,7 @@ import { and, asc, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { deleteCookie } from 'hono/cookie'
 import { hashPassword, passwordProblem, verifyPassword } from '../auth/password.js'
-import { twoFactorRequiredError } from '../auth/factors.js'
+import { isBlocked, twoFactorRequiredError } from '../auth/factors.js'
 import { recentSignInOnly, requireRecentSignIn, requireUser, startSession, type AuthEnv } from '../auth/session.js'
 import { track } from '../analytics.js'
 import { securityLog } from '../audit.js'
@@ -77,6 +77,7 @@ settings.get('/agents', async (c) => {
       clientName: schema.oauthClients.name,
       organizationId: schema.oauthTokens.organizationId,
       organizationName: schema.organizations.name,
+      allWorkspaces: schema.oauthTokens.allWorkspaces,
       lastUsedAt: max(schema.oauthTokens.lastUsedAt),
       connectedAt: max(schema.oauthTokens.createdAt),
     })
@@ -84,12 +85,18 @@ settings.get('/agents', async (c) => {
     .innerJoin(schema.oauthClients, eq(schema.oauthTokens.clientId, schema.oauthClients.id))
     .leftJoin(schema.organizations, eq(schema.oauthTokens.organizationId, schema.organizations.id))
     .where(and(eq(schema.oauthTokens.userId, user.id), gt(schema.oauthTokens.expiresAt, new Date())))
-    .groupBy(schema.oauthTokens.clientId, schema.oauthClients.name, schema.oauthTokens.organizationId, schema.organizations.name)
+    .groupBy(
+      schema.oauthTokens.clientId,
+      schema.oauthClients.name,
+      schema.oauthTokens.organizationId,
+      schema.organizations.name,
+      schema.oauthTokens.allWorkspaces,
+    )
 
   type Agent = { clientId: string; name: string; workspaces: string[]; lastUsedAt: string | null; connectedAt: string }
   const byClient = new Map<string, Agent>()
   for (const r of rows) {
-    const workspace = r.organizationName ?? 'Personal'
+    const workspace = r.allWorkspaces ? 'all your workspaces' : (r.organizationName ?? 'Personal')
     const last = r.lastUsedAt ? new Date(r.lastUsedAt).toISOString() : null
     const connected = new Date(r.connectedAt!).toISOString()
     const agent = byClient.get(r.clientId)
@@ -112,17 +119,11 @@ settings.delete('/agents/:clientId', async (c) => {
     const tokens = await tx
       .delete(schema.oauthTokens)
       .where(and(eq(schema.oauthTokens.userId, user.id), eq(schema.oauthTokens.clientId, clientId)))
-      .returning({ organizationId: schema.oauthTokens.organizationId })
+      .returning({ organizationId: schema.oauthTokens.organizationId, allWorkspaces: schema.oauthTokens.allWorkspaces })
     await tx.delete(schema.oauthGrants).where(and(eq(schema.oauthGrants.userId, user.id), eq(schema.oauthGrants.clientId, clientId)))
     return tokens
   })
-  await auditAgent(
-    'agent.disconnected',
-    clientId,
-    user.id,
-    ended.map((t) => t.organizationId),
-    { via: 'settings' },
-  )
+  await auditAgent('agent.disconnected', clientId, user.id, ended, { via: 'settings' })
   return c.body(null, 204)
 })
 
@@ -150,7 +151,7 @@ settings.post('/access-tokens', recentSignInOnly('create an access token'), asyn
             .where(and(eq(schema.memberships.userId, user.id), eq(schema.memberships.organizationId, organizationId)))
         : []
     if (!member) return c.json({ error: 'You are not a member of that organization.', field: 'organizationId' }, 400)
-    if (user.blockedOrgs.includes(organizationId as string))
+    if (isBlocked(user.blockedOrgs, organizationId as string))
       return c.json({ ...(await twoFactorRequiredError(organizationId as string)), field: 'organizationId' }, 403)
   }
   const busy = await limitRequest(c, 'access-token', user.id, 'You have created a lot of access tokens in a short time.')

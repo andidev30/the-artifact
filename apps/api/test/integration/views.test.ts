@@ -94,6 +94,7 @@ describe('page views', () => {
     await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: page.organizationId },
       organizationId: page.organizationId,
       clientName: 'test-client',
       title: 'Test page',

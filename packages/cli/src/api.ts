@@ -81,6 +81,8 @@ export type PageUpload = {
   id?: string
   visibility?: string
   folder?: string
+  // Where a new page goes: personal, an organization's id or its name
+  workspace?: string
   // An update: only these files change, and the paths in remove are left out; the rest are kept
   update?: { remove: string[] }
 }
@@ -98,6 +100,7 @@ export async function publishPage(auth: Auth, page: PageUpload): Promise<Publish
     if (page.id) form.append('artifact_id', page.id)
     if (page.visibility) form.append('visibility', page.visibility)
     if (page.folder !== undefined) form.append('folder', page.folder)
+    if (page.workspace) form.append('workspace', page.workspace)
     if (page.html) form.append('index.html', new Blob([page.html as Uint8Array<ArrayBuffer>], { type: 'text/html' }), 'index.html')
     for (const f of page.files) form.append(f.path, new Blob([f.content as Uint8Array<ArrayBuffer>]), f.path.slice(f.path.lastIndexOf('/') + 1))
     return form
@@ -105,11 +108,24 @@ export async function publishPage(auth: Auth, page: PageUpload): Promise<Publish
   const res = await authorized(auth, '/api/publish', () => ({ method: 'POST', body: build() }))
   const body = await readJson(res)
   if (res.status === 401) throw new SignedOutError(signedOut(auth))
-  if (!res.ok || !body) throw new CliError(errorMessage(body, res))
+  if (!res.ok || !body) throw new CliError(withWorkspaceHint(errorMessage(body, res), body))
   return body as unknown as Published
 }
 
-export type WhoAmI = { email: string; name: string | null; workspace: { id: string | null; name: string }; client: string }
+// The server names the field; on the command line it is a flag
+function withWorkspaceHint(message: string, body: Json | null): string {
+  return body?.field === 'workspace' ? `${message}\nPass one with --workspace.` : message
+}
+
+export type WhoAmI = {
+  email: string
+  name: string | null
+  workspace: { id: string | null; name: string }
+  // From servers that let a sign-in publish to every workspace of the person (1.3 and later)
+  workspaces?: { id: string | null; name: string }[]
+  all_workspaces?: boolean
+  client: string
+}
 
 export async function whoami(auth: Auth): Promise<WhoAmI> {
   const res = await authorized(auth, '/api/whoami', () => ({ method: 'GET' }))
@@ -184,7 +200,15 @@ export async function canUpload(auth: Auth): Promise<boolean> {
 
 export class StorageUnreachable extends CliError {}
 
-export type PageContent = { title: string; html: Uint8Array; files: { path: string; content: Uint8Array }[]; id?: string; visibility?: string; folder?: string }
+export type PageContent = {
+  title: string
+  html: Uint8Array
+  files: { path: string; content: Uint8Array }[]
+  id?: string
+  visibility?: string
+  folder?: string
+  workspace?: string
+}
 
 type Prepared = { upload_id: string; uploads: { paths: string[]; size: number; url: string }[]; stored: string[] }
 
@@ -215,6 +239,7 @@ export async function publishByUpload(auth: Auth, page: PageContent): Promise<Pu
   if (page.id) args.artifact_id = page.id
   if (page.visibility) args.visibility = page.visibility
   if (page.folder !== undefined) args.folder = page.folder
+  if (page.workspace) args.workspace = page.workspace
   const published = (await callTool(auth, 'publish_upload', args)).structured as Published | undefined
   if (!published?.url) throw new CliError(`${auth.server} gave an answer to publish_upload the CLI can't read.`)
   return { ...published, uploaded: prepared.uploads.length }

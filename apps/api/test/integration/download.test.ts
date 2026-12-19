@@ -11,6 +11,7 @@ async function site(owner: TestUser, html: string, slug?: string) {
   return publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: null },
     organizationId: null,
     clientName: 'test-client',
     title: 'Signups by week',
