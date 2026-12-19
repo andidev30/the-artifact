@@ -159,10 +159,13 @@ async function inspectOnce(tree: PageTree, width: Width): Promise<Found> {
         await page.setViewportSize({ width: view.width, height })
         await new Promise((r) => setTimeout(r, 100))
       }
-      let shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      // An explicit clip, because the browser window can't grow past the server's screen and would
+      // otherwise return a shorter image than the report says
+      const area = { captureBeyondViewport: true, clip: { x: 0, y: 0, width: view.width, height, scale: 1 } }
+      let shot = await cdp.send('Page.captureScreenshot', { format: 'png', ...area })
       let mimeType: Shot['mimeType'] = 'image/png'
       if (Buffer.byteLength(shot.data, 'base64') > MAX_PNG_BYTES) {
-        shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: JPEG_QUALITY })
+        shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: JPEG_QUALITY, ...area })
         mimeType = 'image/jpeg'
       }
 
