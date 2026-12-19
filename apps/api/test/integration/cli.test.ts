@@ -12,7 +12,7 @@ import { db, schema } from '../../src/db/index.js'
 import { env } from '../../src/env.js'
 import { sendShareNotice } from '../../src/mail.js'
 import { createToken, revokeToken } from '../../src/tokens.js'
-import { approve, call, createUser, type TestUser } from './helpers.js'
+import { approve, call, createOrg, createUser, type TestUser } from './helpers.js'
 
 // The CLI in packages/cli, run as its own process against this API listening on a real port. Node
 // runs its TypeScript sources as they are, so nothing has to be built first.
@@ -452,7 +452,7 @@ describe('the-artifact login', () => {
     const user = await createUser({ name: 'Ana' })
     const res = await signInWithBrowser(user)
     expect(res.code).toBe(0)
-    expect(res.stdout).toBe(`Signed in to ${origin} as ${user.email}, publishing to Personal.\n`)
+    expect(res.stdout).toBe(`Signed in to ${origin} as ${user.email}, publishing to your personal workspace.\n`)
 
     const credsPath = join(tmp, 'config', 'credentials.json')
     const creds = JSON.parse(await readFile(credsPath, 'utf8'))
@@ -469,7 +469,9 @@ describe('the-artifact login', () => {
       server: origin,
       email: user.email,
       name: 'Ana',
-      workspace: { id: null, name: 'Personal' },
+      workspace: { id: null, name: 'all your workspaces' },
+      workspaces: [{ id: null, name: 'Personal' }],
+      all_workspaces: true,
       client: 'The Artifact CLI',
     })
 
@@ -497,6 +499,35 @@ describe('the-artifact login', () => {
     const gone = await run(['list'])
     expect(gone.code).toBe(1)
     expect(gone.stderr).toContain("You're not signed in")
+  })
+
+  it('publishes to the workspace named with --workspace once there is more than one', async () => {
+    const user = await createUser()
+    const org = await createOrg(user, 'Acme', 'acme')
+    const res = await signInWithBrowser(user)
+    expect(res.stdout).toBe(`Signed in to ${origin} as ${user.email}, publishing to personal, Acme (${org.id}); name one with --workspace.\n`)
+    await site({ 'index.html': '<!doctype html><h1>x</h1>' })
+
+    const unnamed = await run(['publish', 'site'])
+    expect(unnamed.code).toBe(1)
+    expect(unnamed.stderr).toContain('You have more than one workspace')
+    expect(unnamed.stderr).toContain(`- ${org.id} (Acme)`)
+    expect(unnamed.stderr).toContain('Pass one with --workspace.')
+    expect(await db.select().from(schema.artifacts)).toHaveLength(0)
+
+    const named = await run(['publish', 'site', '--workspace', 'acme', '--json'])
+    expect(named.code).toBe(0)
+    const page = JSON.parse(named.stdout)
+    const [row] = await db.select().from(schema.artifacts)
+    expect(row).toMatchObject({ slug: page.id, organizationId: org.id, visibility: 'organization' })
+    // A new version needs no workspace: it stays where its page is
+    expect((await run(['publish', 'site', '--id', page.id])).code).toBe(0)
+
+    const listed = await run(['list', '--workspace', 'Acme', '--json'])
+    expect(JSON.parse(listed.stdout).pages.map((p: { id: string }) => p.id)).toEqual([page.id])
+    const personal = await run(['list', '--workspace', 'personal', '--json'])
+    expect(JSON.parse(personal.stdout).pages).toEqual([])
+    expect((await run(['list'])).stderr).toContain('You have more than one workspace')
   })
 
   it('ends with a clear message when a saved sign-in no longer works', async () => {
