@@ -77,6 +77,7 @@ import { authenticateBearer, RESOURCE_METADATA_URL, type McpAuth } from './oauth
 import { directUploads, UPLOAD_TTL_SECONDS } from './storage.js'
 import { thumbnailsEnabled } from './thumbnails.js'
 import { prepareUpload } from './uploads.js'
+import { chooseWorkspace, listChoices, resolveWorkspaceKey, WorkspaceChoiceError, workspacesOf } from './workspaces.js'
 import { MAX_VIEWERS, pageViewers, REPEAT_MINUTES, versionViews, VIEWER_RETENTION_DAYS } from './views.js'
 import { MAX_VERSION } from './validation.js'
 import { canMove, duplicatePage, movePage, TransferError } from './transfer.js'
@@ -131,10 +132,45 @@ const folderArg = z
   .string()
   .optional()
   .describe(
-    `Name of a folder in the connected workspace to file the page into, up to ${MAX_FOLDER_NAME} characters; it is created if there is none by that name ` +
+    `Name of a folder in the page's workspace to file the page into, up to ${MAX_FOLDER_NAME} characters; it is created if there is none by that name ` +
       '(names ignore case). An empty string takes the page out of its folder. Leave it out to keep an existing page where it is. ' +
       'Folders only group pages in the gallery; they never change who can open a page.',
   )
+
+const workspaceArg = z
+  .string()
+  .optional()
+  .describe(
+    '"personal" for your personal workspace, or the id or name of an organization you are a member of. ' +
+      'A wrong one is answered with the workspaces you can use and their ids.',
+  )
+
+// Where a new page goes. Left out with more than one workspace, the tool answers with the list, so the
+// agent asks the person rather than guessing.
+const newPageWorkspaceArg = z
+  .string()
+  .optional()
+  .describe(
+    'Workspace for a new page: "personal", or the id or name of an organization you are a member of (list_workspaces shows them). ' +
+      'Use the one the person named. If they have more than one workspace and did not say which, ask them; do not guess. ' +
+      'Not needed for a new version of an existing page, which stays in its workspace.',
+  )
+
+const listWorkspaceArg = z
+  .string()
+  .optional()
+  .describe('Workspace to look in: "personal", or the id or name of an organization you are a member of. Needed when you have more than one.')
+
+// What the agent reads when it connects: one connection reaches every workspace of the person
+const INSTRUCTIONS =
+  "The Artifact hosts HTML pages and gives each a link. Pages live in workspaces: the person's personal workspace and the organizations they are in. " +
+  'When you publish a new page, pass workspace if the person named one ("publish this to Acme"). If they did not, and list_workspaces shows more ' +
+  "than one, ask them which workspace before publishing. New versions of a page stay in the page's workspace."
+
+function workspaceFailed(err: unknown) {
+  if (err instanceof WorkspaceChoiceError) return text(err.ask ? `${err.message}\nIf the person has not said which, ask them; don't guess.` : err.message, true)
+  throw err
+}
 
 const fileArg = z.object({
   path: z.string().describe('Relative path the HTML uses for it, e.g. "style.css" or "img/logo.png"'),
@@ -210,9 +246,16 @@ function refusal(name: string, what: string, wait: number) {
 
 // One server per request (stateless), bound to the person and workspace behind the token
 function buildServer(auth: McpAuth) {
-  const viewer = { id: auth.userId, email: auth.email, blockedOrgs: auth.blockedOrgs, workspace: { organizationId: auth.organizationId } }
-  const workspace = { userId: auth.userId, organizationId: auth.organizationId }
-  const server = new McpServer({ name: 'the-artifact', version: '0.1.0' })
+  const viewer = { id: auth.userId, email: auth.email, blockedOrgs: auth.blockedOrgs, workspace: auth.workspace ?? undefined }
+  const server = new McpServer({ name: 'the-artifact', version: '0.1.0' }, { instructions: INSTRUCTIONS })
+  const who = { userId: auth.userId, email: auth.email, blockedOrgs: auth.blockedOrgs, scope: auth.workspace, clientName: auth.clientName }
+
+  // The workspace a call names, or for a new page the one it means; throws WorkspaceChoiceError
+  // with a message for the agent when it has to name one or named one it can't use
+  const workspaceFor = (key: string | undefined) => chooseWorkspace(viewer, auth.workspace, key)
+
+  // For a new version of a page: undefined unless the agent named a workspace, which must then be the page's
+  const namedWorkspace = async (key: string | undefined) => (key === undefined || !key.trim() ? undefined : workspaceFor(key))
 
   // A limit is reported as the tool's error, which the agent reads and can pass on. An HTTP 429
   // would reach most MCP clients as a failed request, without the message.
@@ -245,18 +288,16 @@ function buildServer(auth: McpAuth) {
           .optional()
           .describe(`Files next to the HTML. Allowed types: ${ALLOWED_EXTENSIONS.join(', ')}.`),
         artifact_id: z.string().optional().describe('Id or link of an existing page to publish a new version of'),
+        workspace: newPageWorkspaceArg,
         visibility: visibility.optional(),
         folder: folderArg,
       }),
     },
-    limited(async ({ title, html, files, artifact_id, visibility, folder }) => {
+    limited(async ({ title, html, files, artifact_id, workspace, visibility, folder }) => {
       try {
         const artifact = await publish({
-          userId: auth.userId,
-          email: auth.email,
-          blockedOrgs: auth.blockedOrgs,
-          organizationId: auth.organizationId,
-          clientName: auth.clientName,
+          ...who,
+          organizationId: artifact_id ? await namedWorkspace(workspace) : await workspaceFor(workspace),
           title,
           html,
           files,
@@ -267,7 +308,7 @@ function buildServer(auth: McpAuth) {
         return await published(artifact, files?.length ?? 0)
       } catch (err) {
         if (err instanceof PublishError) return text(err.message, true)
-        throw err
+        return workspaceFailed(err)
       }
     }, true),
   )
@@ -295,11 +336,7 @@ function buildServer(auth: McpAuth) {
     limited(async ({ artifact_id, files, remove, base_version }) => {
       try {
         const artifact = await updateFiles({
-          userId: auth.userId,
-          email: auth.email,
-          blockedOrgs: auth.blockedOrgs,
-          organizationId: auth.organizationId,
-          clientName: auth.clientName,
+          ...who,
           slug: parseArtifactRef(artifact_id),
           files,
           remove,
@@ -379,6 +416,7 @@ function buildServer(auth: McpAuth) {
           upload_id: z.string().describe('The upload_id prepare_upload returned'),
           files: manifest.describe('The same files you passed to prepare_upload'),
           artifact_id: z.string().optional().describe('Id or link of an existing page to publish a new version of'),
+          workspace: newPageWorkspaceArg,
           visibility: visibility.optional(),
           folder: folderArg,
           update: z.boolean().optional().describe('true to keep the files of the current version you leave out, as with update_files; needs artifact_id'),
@@ -395,16 +433,13 @@ function buildServer(auth: McpAuth) {
           folder: z.string().nullable(),
         }),
       },
-      limited(async ({ title, upload_id, files, artifact_id, visibility, folder, update, remove, base_version }) => {
+      limited(async ({ title, upload_id, files, artifact_id, workspace, visibility, folder, update, remove, base_version }) => {
         try {
           if (update) {
             if (!artifact_id) return text('Say which page to update with artifact_id.', true)
             const artifact = await updateUpload({
-              userId: auth.userId,
-              email: auth.email,
-              blockedOrgs: auth.blockedOrgs,
-              organizationId: auth.organizationId,
-              clientName: auth.clientName,
+              ...who,
+              organizationId: await namedWorkspace(workspace),
               title,
               uploadId: upload_id,
               files,
@@ -426,11 +461,8 @@ function buildServer(auth: McpAuth) {
           if (remove?.length || base_version !== undefined) return text('remove and base_version go with update: true.', true)
           if (!title) return text('Give the page a title.', true)
           const artifact = await publishUpload({
-            userId: auth.userId,
-            email: auth.email,
-            blockedOrgs: auth.blockedOrgs,
-            organizationId: auth.organizationId,
-            clientName: auth.clientName,
+            ...who,
+            organizationId: artifact_id ? await namedWorkspace(workspace) : await workspaceFor(workspace),
             title,
             uploadId: upload_id,
             files,
@@ -444,7 +476,7 @@ function buildServer(auth: McpAuth) {
           }
         } catch (err) {
           if (err instanceof PublishError) return text(err.message, true)
-          throw err
+          return workspaceFailed(err)
         }
       }, true),
     )
@@ -455,7 +487,7 @@ function buildServer(auth: McpAuth) {
     {
       title: 'List pages',
       description:
-        'List the pages in the connected workspace, most recently updated first, one batch at a time. ' +
+        'List the pages in a workspace, most recently updated first, one batch at a time. ' +
         'Narrow it with query (words in the title or the text of the page), folder or tag; they combine. ' +
         'When there are more, the answer ends with a cursor: pass it back to get the next ones.',
       inputSchema: z.object({
@@ -468,6 +500,7 @@ function buildServer(auth: McpAuth) {
         tag: z.string().optional().describe('Only pages with this tag'),
         limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe(`How many to list, 1 to ${MAX_PAGE_SIZE}; 25 when left out`),
         cursor: z.string().optional().describe('The cursor from the end of the previous answer, for the next pages'),
+        workspace: listWorkspaceArg,
       }),
       // The same list as data, for scripts and the CLI (packages/cli); the text is what agents read
       outputSchema: z.object({
@@ -488,7 +521,14 @@ function buildServer(auth: McpAuth) {
       }),
       annotations: { readOnlyHint: true },
     },
-    limited(async ({ query, folder, tag, limit, cursor }) => {
+    limited(async ({ query, folder, tag, limit, cursor, workspace: key }) => {
+      let organizationId: string | null
+      try {
+        organizationId = await workspaceFor(key)
+      } catch (err) {
+        return workspaceFailed(err)
+      }
+      const workspace = { userId: auth.userId, organizationId }
       let folderId: string | null | undefined
       if (folder !== undefined) {
         const found = folder.trim() ? await folderNamed(db, workspace, folder.trim()) : null
@@ -504,7 +544,7 @@ function buildServer(auth: McpAuth) {
       const opts = { query, folder: folderId, tag: tagName, cursor, limit: limit ?? 25 }
       let listed: Awaited<ReturnType<typeof listForWorkspace>>
       try {
-        listed = await listForWorkspace(viewer, auth.organizationId, opts)
+        listed = await listForWorkspace(viewer, organizationId, opts)
       } catch (err) {
         if (err instanceof CursorError) return text(err.message, true)
         throw err
@@ -518,7 +558,7 @@ function buildServer(auth: McpAuth) {
         }
       }
       const [total, tags] = await Promise.all([
-        cursor ? null : countForWorkspace(viewer, auth.organizationId, opts),
+        cursor ? null : countForWorkspace(viewer, organizationId, opts),
         tagsOf(listed.rows.filter((r) => r.readable).map((r) => r.artifact.id)),
       ])
       const lines = listed.rows.map(({ artifact: a, folderName }) => {
@@ -553,44 +593,74 @@ function buildServer(auth: McpAuth) {
     'list_folders',
     {
       title: 'List folders',
-      description:
-        'List the folders of the connected workspace, with how many pages you can see in each. Folders group pages; they never change who can open one.',
-      inputSchema: z.object({}),
+      description: 'List the folders of a workspace, with how many pages you can see in each. Folders group pages; they never change who can open one.',
+      inputSchema: z.object({ workspace: listWorkspaceArg }),
       annotations: { readOnlyHint: true },
     },
-    limited(async () => {
-      const rows = await listFolders(workspace, auth.userId)
+    limited(async ({ workspace: key }) => {
+      let organizationId: string | null
+      try {
+        organizationId = await workspaceFor(key)
+      } catch (err) {
+        return workspaceFailed(err)
+      }
+      const rows = await listFolders({ userId: auth.userId, organizationId }, auth.userId)
       if (rows.length === 0) return text('This workspace has no folders yet. Pass folder to publish_artifact or move_artifact to create one.')
       return text(rows.map((f) => `- ${f.name} (${f.pages} ${f.pages === 1 ? 'page' : 'pages'})`).join('\n'))
     }),
   )
 
-  const workspaceArg = z
-    .string()
-    .optional()
-    .describe(
-      '"personal" for your personal workspace, or the id of an organization you are a member of. ' +
-        'A wrong one is answered with the workspaces you can use and their ids.',
-    )
-
-  // Where this person can publish, for an agent that named a workspace that isn't one of them
-  async function workspaceChoices(): Promise<string> {
-    const orgs = await db
-      .select({ id: schema.organizations.id, name: schema.organizations.name })
-      .from(schema.memberships)
-      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.memberships.organizationId))
-      .where(eq(schema.memberships.userId, auth.userId))
-      .orderBy(schema.organizations.name)
-    const usable = orgs.filter((o) => !auth.blockedOrgs?.includes(o.id))
-    return ['- personal (your personal workspace)', ...usable.map((o) => `- ${o.id} (${o.name})`)].join('\n')
-  }
-
   async function transferFailed(err: unknown) {
     if (err instanceof TransferError && err.status === 404 && err.message !== 'Not found')
-      return text(`${err.message} Workspaces you can use:\n${await workspaceChoices()}`, true)
+      return text(`${err.message} Workspaces you can use:\n${listChoices(await workspacesOf(viewer))}`, true)
     if (err instanceof TransferError || err instanceof PublishError) return text(err.message, true)
-    throw err
+    return workspaceFailed(err)
   }
+
+  server.registerTool(
+    'list_workspaces',
+    {
+      title: 'List workspaces',
+      description:
+        'List the workspaces you can publish to: your personal workspace and the organizations you are in, with the value to pass as workspace. ' +
+        'Call it before publishing a new page when the person has not said where, and ask them if there is more than one.',
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        workspaces: z.array(
+          z.object({
+            id: z.string().describe('"personal" or the organization id: the value to pass as workspace'),
+            name: z.string(),
+            role: z.string().nullable(),
+            usable: z.boolean().describe('false when the organization requires two-factor sign-in you have not set up'),
+          }),
+        ),
+        one_workspace: z.boolean().describe('true for a connection that publishes to one workspace only'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    limited(async () => {
+      const all = await workspacesOf(viewer)
+      // A connection for one workspace sees only that one, as everything it publishes goes there
+      const entries = auth.workspace ? all.filter((w) => w.organizationId === auth.workspace!.organizationId) : all
+      const lines = entries.map((w) => {
+        const id = w.organizationId ?? 'personal'
+        const label = w.organizationId ? `${w.name}, ${w.role}` : 'your personal workspace'
+        return `- ${id} (${label})${w.blocked ? ': requires two-factor sign-in; add a passkey or an authenticator app in account settings to use it' : ''}`
+      })
+      const note = auth.workspace
+        ? 'This connection publishes to this workspace only. Connecting again lets it publish to any of your workspaces.'
+        : entries.filter((w) => !w.blocked).length > 1
+          ? 'Pass one of these as workspace when publishing a new page. If the person has not said which, ask them.'
+          : 'New pages go here; workspace can be left out.'
+      return {
+        ...text(`${lines.join('\n')}\n${note}`),
+        structuredContent: {
+          workspaces: entries.map((w) => ({ id: w.organizationId ?? 'personal', name: w.name, role: w.role, usable: !w.blocked })),
+          one_workspace: Boolean(auth.workspace),
+        },
+      }
+    }),
+  )
 
   // The name people see for a workspace
   async function workspaceLabel(organizationId: string | null) {
@@ -621,10 +691,16 @@ function buildServer(auth: McpAuth) {
       }),
       annotations: { idempotentHint: true },
     },
-    limited(async ({ artifact_id, folder, workspace: to }) => {
+    limited(async ({ artifact_id, folder, workspace: named }) => {
       let artifact = await findBySlug(parseArtifactRef(artifact_id))
       if (!artifact || !(await canEdit(artifact, viewer))) return text(`No page you can edit has the id "${artifact_id}".`, true)
-      if (folder === undefined && to === undefined) return text('Say where to move the page: folder, workspace or both.', true)
+      if (folder === undefined && named === undefined) return text('Say where to move the page: folder, workspace or both.', true)
+      let to: string | undefined
+      try {
+        to = named === undefined ? undefined : await resolveWorkspaceKey(viewer, named)
+      } catch (err) {
+        return workspaceFailed(err)
+      }
       const lines: string[] = []
       if (to !== undefined && to !== (artifact.organizationId ?? 'personal')) {
         if (!inScope(viewer, artifact.organizationId))
@@ -641,8 +717,8 @@ function buildServer(auth: McpAuth) {
         }
       } else if (folder === undefined) {
         return text(`"${artifact.title}" is already in that workspace.\nLink: ${artifactUrl(artifact.slug)}`, true)
-      } else if ((to === undefined && artifact.organizationId !== auth.organizationId) || !(await canFile(artifact, viewer))) {
-        // Folder names are looked up in the connected workspace unless the agent names the page's own
+      } else if (!(await canFile(artifact, viewer))) {
+        // Folders belong to the page's workspace; canFile also refuses pages outside a one-workspace token's
         return text("This page belongs to another workspace, so it can't be filed into a folder from here.", true)
       }
       if (folder !== undefined) {
@@ -671,12 +747,14 @@ function buildServer(auth: McpAuth) {
     {
       title: 'Duplicate a page',
       description:
-        'Make a new page with a copy of the current version of a page you can open, in the connected workspace or another one you can publish to. ' +
+        'Make a new page with a copy of the current version of a page you can open, in a workspace you can publish to. ' +
         'The copy is yours, has its own link and starts restricted: nobody else is added, and it has no link settings, comments or views. ' +
         'Its title gets " (copy)" unless you give one.',
       inputSchema: z.object({
         artifact_id: z.string().describe('Id or link of the page to copy'),
-        workspace: workspaceArg,
+        workspace: workspaceArg.describe(
+          'Where the copy goes: "personal", or the id or name of an organization you are a member of. Needed when you have more than one workspace; ask the person if they have not said.',
+        ),
         title: z.string().optional().describe(`Title of the copy, 1 to ${MAX_TITLE_LENGTH} characters`),
       }),
     },
@@ -690,7 +768,9 @@ function buildServer(auth: McpAuth) {
         name = checked.title
       }
       try {
-        const copy = await duplicatePage(artifact, viewer, to ?? auth.organizationId ?? 'personal', { title: name, clientName: auth.clientName })
+        // A token for one workspace copies there by default; a connection to all of them has to be told where
+        const key = to === undefined ? ((await workspaceFor(undefined)) ?? 'personal') : await resolveWorkspaceKey(viewer, to)
+        const copy = await duplicatePage(artifact, viewer, key, { title: name, clientName: auth.clientName })
         return text(
           `Duplicated "${artifact.title}" as "${copy.title}" in ${await workspaceLabel(copy.organizationId)}.\n` +
             `Link: ${artifactUrl(copy.slug)}\n` +

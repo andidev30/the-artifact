@@ -16,7 +16,16 @@ async function fillPersonalWorkspace(owner: TestUser, pages: number) {
 }
 
 function republish(owner: TestUser, slug: string, organizationId: string | null = null) {
-  return publish({ userId: owner.id, email: owner.email, organizationId, clientName: 'test', title: 'Page', html: `<p>${crypto.randomUUID()}</p>`, slug })
+  return publish({
+    userId: owner.id,
+    email: owner.email,
+    scope: { organizationId: organizationId },
+    organizationId: organizationId,
+    clientName: 'test',
+    title: 'Page',
+    html: `<p>${crypto.randomUUID()}</p>`,
+    slug,
+  })
 }
 
 async function versions(artifactId: string) {

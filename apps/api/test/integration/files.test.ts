@@ -24,6 +24,7 @@ async function site(owner: TestUser, opts: { visibility?: 'private' | 'organizat
   return publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: opts.organizationId ?? null },
     organizationId: opts.organizationId ?? null,
     clientName: 'test-client',
     title: 'Site',
@@ -35,7 +36,16 @@ async function site(owner: TestUser, opts: { visibility?: 'private' | 'organizat
 
 async function publishError(owner: TestUser, files: unknown[]) {
   try {
-    await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'X', html: '<p>x</p>', files: files as never })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'X',
+      html: '<p>x</p>',
+      files: files as never,
+    })
   } catch (err) {
     return (err as Error).message
   }
@@ -262,7 +272,16 @@ describe('serving a version as a document tree', () => {
       { artifactId: page.id, email: editor.email, role: 'editor' },
       { artifactId: page.id, email: viewer.email, role: 'viewer' },
     ])
-    await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html: '<p>v2</p>', slug: page.slug })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'Site',
+      html: '<p>v2</p>',
+      slug: page.slug,
+    })
 
     const old = `/api/artifacts/${page.slug}/v/1/app.js`
     expect((await call(old)).status).toBe(404)
@@ -278,7 +297,16 @@ describe('serving a version as a document tree', () => {
   it('restoring a multi-file version brings its files back', async () => {
     const owner = await createUser()
     const page = await site(owner)
-    await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html: '<p>plain</p>', slug: page.slug })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'Site',
+      html: '<p>plain</p>',
+      slug: page.slug,
+    })
 
     const res = await call(`/api/artifacts/${page.slug}/versions/1/restore`, { method: 'POST', cookie: owner.cookie })
     expect(res.status).toBe(200)

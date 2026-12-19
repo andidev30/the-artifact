@@ -39,6 +39,7 @@ describe('the comment helper in page files', () => {
     const page = await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test',
       title: 'Site',

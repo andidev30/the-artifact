@@ -58,7 +58,7 @@ Screenshots are taken a few seconds after publishing; reload the gallery. On a s
 
 ## My agent publishes to the wrong workspace
 
-A connection is tied to the workspace you picked when you allowed it. Disconnect it in **Account settings → Connected agents** and connect again, choosing the other workspace.
+Name the workspace when you ask, for example "publish this to Acme", or ask the agent to move the page there. An agent connected before version 1.2.0 publishes only to the workspace picked when you allowed it: disconnect it in **Account settings → Connected agents** and connect again, and it can publish to all your workspaces.
 
 ## Self-hosted: sign-in emails don't arrive
 

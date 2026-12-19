@@ -38,6 +38,7 @@ describe('deleting an account', () => {
     await publish({
       userId: author.id,
       email: author.email,
+      scope: { organizationId: org.id },
       organizationId: org.id,
       clientName: 'test-client',
       title: 'Team chart',

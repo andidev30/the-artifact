@@ -10,7 +10,17 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const PNG2 = Buffer.concat([PNG, Buffer.from([0])])
 
 async function site(owner: TestUser, html: string, files: FileInput[], slug?: string) {
-  return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 'test-client', title: 'Signups', html, files, slug })
+  return publish({
+    userId: owner.id,
+    email: owner.email,
+    scope: { organizationId: null },
+    organizationId: null,
+    clientName: 'test-client',
+    title: 'Signups',
+    html,
+    files,
+    slug,
+  })
 }
 
 const png = (content: Buffer, path = 'img/dot.png'): FileInput => ({ path, content: content.toString('base64'), encoding: 'base64' })

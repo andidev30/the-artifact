@@ -135,7 +135,7 @@ describe.skipIf(!hasChrome)('inspecting in headless Chrome', { timeout: 60_000 }
   }
 
   async function publishSite(owner: TestUser, html: string, files: { path: string; content: string; encoding?: 'utf8' | 'base64' }[] = []) {
-    return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html, files })
+    return publish({ userId: owner.id, email: owner.email, scope: { organizationId: null }, organizationId: null, clientName: 't', title: 'Site', html, files })
   }
 
   it('reports console errors, uncaught exceptions, missing files, broken links and accessibility problems, with a screenshot', async () => {
@@ -228,7 +228,16 @@ describe.skipIf(!hasChrome)('inspecting in headless Chrome', { timeout: 60_000 }
     enable()
     const owner = await createUser()
     const page = await publishSite(owner, '<!doctype html><html lang="en"><title>v1</title><main><h1>One</h1><img src="a.png"></main></html>')
-    await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Site', html: '<h1>Two</h1>', slug: page.slug })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'Site',
+      html: '<h1>Two</h1>',
+      slug: page.slug,
+    })
     const { text } = await inspectRaw(await agentFor(owner), { artifact_id: page.slug, version: 1 })
     expect(text).toContain('Inspected version 1 of')
     expect(text).toContain('- a.png')

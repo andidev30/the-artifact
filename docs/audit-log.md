@@ -28,7 +28,7 @@ Every event says when it happened, who did it, what it was about, and the addres
 | Changed settings | The organization's name or its two-factor requirement changes |
 | Changed version retention | An owner or admin changes how long older versions are kept ([Version retention](/docs/retention)), with the old and new limits |
 | Started an export, downloaded an export | An owner asks for an [export of the organization](/docs/exporting-your-data) or downloads it, with whether it holds every version or only the current ones |
-| Connected an agent, disconnected an agent | A member approves an agent for the organization, or it is disconnected: from their account settings, by the agent signing out, or by the server when the agent's refresh token was used twice |
+| Connected an agent, disconnected an agent | A member approves an agent, which then reaches every organization they are in (recorded in each one they are in at the time), or it is disconnected: from their account settings, by the agent signing out, or by the server when the agent's refresh token was used twice |
 | Created an access token, revoked an access token | A member makes an access token for the organization, or someone revokes one |
 | Added a webhook, changed a webhook, deleted a webhook | An owner or admin adds, edits, turns on or off, or deletes one of the organization's [webhooks](/docs/webhooks). Only the destination's host is recorded, not its full address |
 

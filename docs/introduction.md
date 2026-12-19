@@ -4,7 +4,7 @@ The Artifact hosts the HTML pages your coding agent builds: reports, prototypes,
 
 ## How it works
 
-1. **Connect your agent once.** Add The Artifact as an MCP server in Claude Code, Cursor, Codex or any MCP client. The first time it connects, your browser opens so you can sign in and choose a workspace.
+1. **Connect your agent once.** Add The Artifact as an MCP server in Claude Code, Cursor, Codex or any MCP client. The first time it connects, your browser opens so you can sign in and allow it. It can then publish to any of your workspaces; say which one, or it asks.
 2. **Ask for a page.** In plain words, like "turn this CSV into a chart I can send to the team". The agent writes a self-contained HTML page and calls `publish_artifact`.
 3. **Send the link.** The agent replies with a link like `{{APP_URL}}/a/k3x9…`. Ask for a change and it publishes a new version to the same link.
 

@@ -182,10 +182,10 @@ test('gallery with pages and folders, its menus and dialogs', async ({ page }) =
   await signUpPersonal(page, email)
   const org = await createOrganization(email, 'Access Co')
   await page.evaluate((id) => localStorage.setItem('the-artifact.workspace', id), org.id)
-  const token = await connectAgent(page, org.id)
-  await publishViaMcp(page.request, token, { title: 'Roadmap draft', html: HTML })
-  await publishViaMcp(page.request, token, { title: 'Roadmap Q3', html: HTML, folder: 'Plans' })
-  await publishViaMcp(page.request, token, { title: 'Launch notes', html: HTML, visibility: 'link' })
+  const token = await connectAgent(page)
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Roadmap draft', html: HTML })
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Roadmap Q3', html: HTML, folder: 'Plans' })
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Launch notes', html: HTML, visibility: 'link' })
   await page.reload()
 
   const gallery = page.getByRole('list', { name: 'Pages in Access Co' })
@@ -325,8 +325,8 @@ test('duplicate and move to another workspace dialogs', async ({ page }) => {
   await signUpPersonal(page, email)
   const org = await createOrganization(email, 'Transfer Co')
   await page.evaluate((id) => localStorage.setItem('the-artifact.workspace', id), org.id)
-  const token = await connectAgent(page, org.id)
-  await publishViaMcp(page.request, token, { title: 'Budget', html: HTML })
+  const token = await connectAgent(page)
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Budget', html: HTML })
   await page.reload()
   await expect(page.getByRole('list', { name: 'Pages in Transfer Co' }).locator('.page-card')).toHaveCount(1)
 
@@ -605,7 +605,7 @@ test('account settings: disconnecting an agent, revoking a token and deleting th
   // A page in an organization with another owner, which stays there when the account goes
   const org = await createOrganization(email, 'Stay Co')
   await addHostedMember(org.id, uniqueEmail('a11y-co-owner'), 'owner')
-  await publishViaMcp(page.request, await connectAgent(page, org.id), { title: 'Budget', html: HTML })
+  await publishViaMcp(page.request, await connectAgent(page), { workspace: org.id, title: 'Budget', html: HTML })
 
   await page.goto('/settings')
   const tokens = page.locator('section#tokens')

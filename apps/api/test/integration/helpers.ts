@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { eq } from 'drizzle-orm'
 import { expect } from 'vitest'
 import { app } from '../../src/app.js'
 import { publish } from '../../src/artifacts.js'
@@ -74,6 +75,7 @@ export async function createPage(owner: TestUser, opts: { organizationId?: strin
   return publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: opts.organizationId ?? null },
     organizationId: opts.organizationId ?? null,
     clientName: 'test-client',
     title: opts.title ?? 'Test page',
@@ -118,8 +120,8 @@ export async function startAuthorize(clientId: string, challenge: string, opts: 
   return location.searchParams.get('request')!
 }
 
-export async function approve(user: TestUser, requestId: string, organizationId: string | null = null) {
-  const res = await call(`/api/oauth/requests/${requestId}/approve`, { cookie: user.cookie, json: { organizationId } })
+export async function approve(user: TestUser, requestId: string) {
+  const res = await call(`/api/oauth/requests/${requestId}/approve`, { cookie: user.cookie, json: {} })
   expect(res.status).toBe(200)
   const redirect = new URL(((await res.json()) as { redirect: string }).redirect)
   return { code: redirect.searchParams.get('code')!, state: redirect.searchParams.get('state'), redirect }
@@ -127,17 +129,32 @@ export async function approve(user: TestUser, requestId: string, organizationId:
 
 export type Tokens = { access_token: string; refresh_token: string; token_type: string; expires_in: number; scope: string }
 
-// The whole browser sign-in an MCP client goes through, ending with tokens
-export async function connectAgent(user: TestUser, organizationId: string | null = null, clientName = 'claude-code'): Promise<Tokens> {
+// Turns a connection into one for a single workspace (null: personal), as connections made before
+// agents chose a workspace per call still are
+export async function scopeTokens(tokens: Pick<Tokens, 'access_token' | 'refresh_token'>, organizationId: string | null) {
+  for (const token of [tokens.access_token, tokens.refresh_token]) {
+    await db
+      .update(schema.oauthTokens)
+      .set({ allWorkspaces: false, organizationId })
+      .where(eq(schema.oauthTokens.id, hashToken(token)))
+  }
+}
+
+// The whole browser sign-in an MCP client goes through, ending with tokens for every workspace of
+// the person. With a workspace (an organization id, or null for personal), the connection is then
+// narrowed to it, like one made before agents chose a workspace per call.
+export async function connectAgent(user: TestUser, workspace?: string | null, clientName = 'claude-code'): Promise<Tokens> {
   const client = await registerClient(clientName)
   const { verifier, challenge } = pkcePair()
   const requestId = await startAuthorize(client.client_id, challenge)
-  const { code } = await approve(user, requestId, organizationId)
+  const { code } = await approve(user, requestId)
   const res = await call('/oauth/token', {
     form: { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, redirect_uri: REDIRECT_URI },
   })
   expect(res.status).toBe(200)
-  return (await res.json()) as Tokens
+  const tokens = (await res.json()) as Tokens
+  if (workspace !== undefined) await scopeTokens(tokens, workspace)
+  return tokens
 }
 
 let rpcId = 0

@@ -22,7 +22,16 @@ afterEach(() => {
 })
 
 async function dashboard(owner: TestUser) {
-  return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 'test-client', title: 'Dashboard', html: HTML, files: FILES })
+  return publish({
+    userId: owner.id,
+    email: owner.email,
+    scope: { organizationId: null },
+    organizationId: null,
+    clientName: 'test-client',
+    title: 'Dashboard',
+    html: HTML,
+    files: FILES,
+  })
 }
 
 async function agent() {

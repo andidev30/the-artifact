@@ -15,13 +15,13 @@ test('search, file pages into folders and scroll through a long gallery', async 
   // hosted service doesn't create new ones yet
   const org = await createHostedOrganization(email, 'Folder Co', `e2e-${randomBytes(4).toString('hex')}`)
   await page.evaluate((id) => localStorage.setItem('the-artifact.workspace', id), org.id)
-  const token = await connectAgent(page, org.id)
+  const token = await connectAgent(page)
 
   // Oldest first, so the roadmaps end up at the top of the gallery
-  for (let i = 0; i < PAGES - 3; i++) await publishViaMcp(page.request, token, { title: `Report ${String(i).padStart(2, '0')}`, html: HTML })
-  await publishViaMcp(page.request, token, { title: 'Roadmap draft', html: HTML })
-  await publishViaMcp(page.request, token, { title: 'Roadmap Q3', html: HTML, folder: 'Plans' })
-  await publishViaMcp(page.request, token, { title: 'Roadmap Q4', html: HTML, folder: 'Plans' })
+  for (let i = 0; i < PAGES - 3; i++) await publishViaMcp(page.request, token, { workspace: org.id, title: `Report ${String(i).padStart(2, '0')}`, html: HTML })
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Roadmap draft', html: HTML })
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Roadmap Q3', html: HTML, folder: 'Plans' })
+  await publishViaMcp(page.request, token, { workspace: org.id, title: 'Roadmap Q4', html: HTML, folder: 'Plans' })
 
   await page.reload()
   const gallery = page.getByRole('list', { name: 'Pages in Folder Co' })

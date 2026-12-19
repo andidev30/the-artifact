@@ -380,8 +380,6 @@ export function markCommentsSeen(slug: string) {
 export type ConsentRequest = {
   clientName: string
   redirectHost: string
-  // blocked: requires two-factor sign-in you haven't set up
-  workspaces: { id: string | null; name: string; blocked?: boolean }[]
 }
 
 export class RequestExpired extends Error {}
@@ -396,12 +394,12 @@ export async function getConsentRequest(id: string): Promise<ConsentRequest | nu
   return data
 }
 
-export async function answerConsent(id: string, approve: boolean, organizationId: string | null): Promise<string> {
+export async function answerConsent(id: string, approve: boolean): Promise<string> {
   const res = await fetch(`/api/oauth/requests/${encodeURIComponent(id)}/${approve ? 'approve' : 'deny'}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ organizationId }),
+    body: '{}',
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error ?? 'The request could not be answered.')

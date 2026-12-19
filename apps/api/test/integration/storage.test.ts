@@ -17,7 +17,17 @@ async function stored() {
 }
 
 function republish(owner: TestUser, slug: string, html: string, files?: { path: string; content: string }[]) {
-  return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 'test', title: 'Page', html, files, slug })
+  return publish({
+    userId: owner.id,
+    email: owner.email,
+    scope: { organizationId: null },
+    organizationId: null,
+    clientName: 'test',
+    title: 'Page',
+    html,
+    files,
+    slug,
+  })
 }
 
 describe('object storage', () => {
@@ -56,6 +66,7 @@ describe('object storage', () => {
     await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test',
       title: 'Kept',
@@ -65,6 +76,7 @@ describe('object storage', () => {
     const doomed = await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test',
       title: 'Gone',

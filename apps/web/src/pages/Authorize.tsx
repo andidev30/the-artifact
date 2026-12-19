@@ -25,7 +25,6 @@ export function Authorize() {
   const [state, setState] = useState<State>(() =>
     linkError || !requestId ? { kind: 'error', message: LINK_ERRORS[linkError ?? ''] ?? LINK_ERRORS.unknown_client } : { kind: 'loading' },
   )
-  const [workspace, setWorkspace] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -36,7 +35,6 @@ export function Authorize() {
           navigate(`/login?next=${encodeURIComponent(`/authorize?request=${requestId}`)}`, { replace: true })
           return
         }
-        setWorkspace(request.workspaces.find((w) => !w.blocked)?.id ?? null)
         setState({ kind: 'ready', request })
       })
       .catch((err) =>
@@ -51,7 +49,7 @@ export function Authorize() {
     if (state.kind !== 'ready' || !requestId) return
     setBusy(true)
     try {
-      const redirect = await answerConsent(requestId, approve, workspace)
+      const redirect = await answerConsent(requestId, approve)
       setState({ kind: 'done', approved: approve, clientName: state.request.clientName })
       window.location.href = redirect
     } catch (err) {
@@ -99,24 +97,12 @@ export function Authorize() {
               </div>
               <h1 id="consent-title">Connect {state.request.clientName}</h1>
               <p className="auth-lede">
-                {state.request.clientName} will be able to publish pages, list them, read their HTML and change who can open them. It can't see your account
-                settings or other workspaces.
+                {state.request.clientName} will be able to publish pages, list them, read their HTML and change who can open them, in your personal workspace
+                and the organizations you are in, as you can. It can't see your account settings.
               </p>
-
-              {state.request.workspaces.length > 1 && (
-                <fieldset className="consent-workspaces">
-                  <legend>Publish pages to</legend>
-                  {state.request.workspaces.map((w) => (
-                    <label key={w.id ?? 'personal'} className="consent-option" data-disabled={w.blocked || undefined}>
-                      <input type="radio" name="workspace" checked={workspace === w.id} disabled={w.blocked} onChange={() => setWorkspace(w.id)} />
-                      <span>
-                        {w.name}
-                        {w.blocked && <small className="consent-blocked"> Requires two-factor sign-in. Set it up in account settings first.</small>}
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
+              <p className="field-hint">
+                Name a workspace when you ask for a page, or {state.request.clientName} asks you which one when you have more than one.
+              </p>
 
               <div className="onboarding-actions">
                 <button type="button" className="button" onClick={() => answer(true)} disabled={busy}>

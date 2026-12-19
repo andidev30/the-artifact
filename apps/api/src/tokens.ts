@@ -74,7 +74,7 @@ export async function authenticateToken(token: string): Promise<McpAuth | null> 
   if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > USED_EVERY) {
     await db.update(schema.accessTokens).set({ lastUsedAt: sql`now()` }).where(eq(schema.accessTokens.id, t.id))
   }
-  return { userId: t.userId, email: row.email, organizationId: t.organizationId, clientName: t.name, blockedOrgs }
+  return { userId: t.userId, email: row.email, workspace: { organizationId: t.organizationId }, clientName: t.name, blockedOrgs }
 }
 
 const listed = {

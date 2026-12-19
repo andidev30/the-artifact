@@ -123,9 +123,30 @@ describe('GET /api/whoami', () => {
     const personal = await createToken(user, { name: 'Laptop' })
     const res = await call('/api/whoami', { bearer: personal.token })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ email: user.email, name: 'Ana', workspace: { id: null, name: 'Personal' }, client: 'Laptop' })
+    expect(await res.json()).toEqual({
+      email: user.email,
+      name: 'Ana',
+      workspace: { id: null, name: 'Personal' },
+      workspaces: [{ id: null, name: 'Personal' }],
+      all_workspaces: false,
+      client: 'Laptop',
+    })
     const team = await createToken(user, { name: 'CI', organizationId: org.id })
-    expect((await (await call('/api/whoami', { bearer: team.token })).json()).workspace).toEqual({ id: org.id, name: 'Acme Inc' })
+    expect(await (await call('/api/whoami', { bearer: team.token })).json()).toMatchObject({
+      workspace: { id: org.id, name: 'Acme Inc' },
+      workspaces: [{ id: org.id, name: 'Acme Inc' }],
+      all_workspaces: false,
+    })
+    // A sign-in from the consent page reaches every workspace, and names none
+    const agent = await connectAgent(user)
+    expect(await (await call('/api/whoami', { bearer: agent.access_token })).json()).toMatchObject({
+      workspace: { id: null, name: 'all your workspaces' },
+      workspaces: [
+        { id: null, name: 'Personal' },
+        { id: org.id, name: 'Acme Inc' },
+      ],
+      all_workspaces: true,
+    })
   })
 
   it('takes OAuth tokens too, and refuses anything else like POST /api/publish', async () => {

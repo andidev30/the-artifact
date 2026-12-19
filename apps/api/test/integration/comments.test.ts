@@ -108,6 +108,7 @@ describe('threads', () => {
     await publish({
       userId: p.owner.id,
       email: p.owner.email,
+      scope: { organizationId: p.org.id },
       organizationId: p.org.id,
       clientName: 'claude-code',
       title: 'Launch plan',
@@ -495,6 +496,7 @@ describe('comments on an element', () => {
     await publish({
       userId: p.owner.id,
       email: p.owner.email,
+      scope: { organizationId: p.org.id },
       organizationId: p.org.id,
       clientName: 'test',
       title: 'Launch plan',
