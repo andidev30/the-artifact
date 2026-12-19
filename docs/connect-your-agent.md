@@ -261,7 +261,7 @@ A new version of a page stays in the page's workspace, so updating a page never 
 
 In each workspace the agent has your permissions there: it edits, shares and deletes the pages you own, and in an organization everything your role allows (owners and admins edit every page, members open pages shared with the organization). An organization that [requires two-factor sign-in](/docs/organizations#requiring-two-factor-sign-in) stays closed to it until you set it up, and an organization you leave closes to it at once.
 
-Agents connected before version 1.2.0 keep publishing to the one workspace they were connected to, and reach other workspaces only through pages shared with you directly or by link. Disconnect one in **Account settings → Connected agents** and connect it again to let it use every workspace. [Access tokens](#publishing-from-ci) always act in one workspace.
+Agents connected before version 1.3.0 keep publishing to the one workspace they were connected to, and reach other workspaces only through pages shared with you directly or by link. Disconnect one in **Account settings → Connected agents** and connect it again to let it use every workspace. [Access tokens](#publishing-from-ci) always act in one workspace.
 
 ## Disconnecting
 

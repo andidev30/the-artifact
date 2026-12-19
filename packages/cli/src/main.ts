@@ -576,14 +576,14 @@ async function whoamiCommand(io: Io, { positionals, values }: Parsed) {
   print(io, values, { server, ...me }, line)
 }
 
-// Servers before 1.2 drop tool arguments they don't know, so --workspace sent over MCP (list, and
+// Servers before 1.3 drop tool arguments they don't know, so --workspace sent over MCP (list, and
 // publishing by upload) would be ignored there and the page would land in, or be listed from, the
 // sign-in's workspace. Their whoami has no all_workspaces, so ask first.
 async function checkWorkspaceSupport(auth: Auth, values: Values) {
   if (str(values, 'workspace') === undefined) return
   const me = await whoami(auth)
   if (me.all_workspaces === undefined) {
-    throw new CliError(`${auth.server} doesn't support --workspace yet. Update it to 1.2.0 or later, or leave out --workspace to use ${me.workspace.name}.`)
+    throw new CliError(`${auth.server} doesn't support --workspace yet. Update it to 1.3.0 or later, or leave out --workspace to use ${me.workspace.name}.`)
   }
 }
 

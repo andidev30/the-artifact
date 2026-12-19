@@ -121,7 +121,7 @@ export type WhoAmI = {
   email: string
   name: string | null
   workspace: { id: string | null; name: string }
-  // From servers that let a sign-in publish to every workspace of the person (1.2 and later)
+  // From servers that let a sign-in publish to every workspace of the person (1.3 and later)
   workspaces?: { id: string | null; name: string }[]
   all_workspaces?: boolean
   client: string

@@ -78,7 +78,7 @@ In an organization, owners and admins can edit every page in it, even pages that
 
 The owner of a page in an organization counts as its owner only while they are a member of it. After they leave or are removed, or while the organization [requires two-factor sign-in](/docs/organizations#requiring-two-factor-sign-in) they haven't set up, they are in the row that applies to them otherwise: usually an invited viewer or editor, or anyone else.
 
-An agent has the rows of the person it acts for, in every workspace they are in. An access token, or an agent connected to one workspace before version 1.2.0, counts the owner row and the organization rows only for pages in its workspace; elsewhere it gets the invited and link rows (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)).
+An agent has the rows of the person it acts for, in every workspace they are in. An access token, or an agent connected to one workspace before version 1.3.0, counts the owner row and the organization rows only for pages in its workspace; elsewhere it gets the invited and link rows (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)).
 
 When someone can't open a page, they see "This page isn't available", whether the page is private or doesn't exist. That way a link doesn't reveal that a private page exists. Signed-in people with pending [organization invitations](/docs/organizations#inviting-people) see them listed there with **Join**, on every page they can't open, so the list says nothing about the page either.
 

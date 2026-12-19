@@ -264,7 +264,7 @@ describe('watching a real folder', () => {
 })
 
 // A stand-in for the server: POST /api/publish, and /mcp with or without direct uploads. allWorkspaces
-// leaves out: a server before 1.2, whose whoami doesn't say and whose tools drop a workspace argument
+// leaves out: a server before 1.3, whose whoami doesn't say and whose tools drop a workspace argument
 async function fakeServer(opts: { uploads?: boolean; failPublish?: number[]; allWorkspaces?: boolean } = {}) {
   const published: { id: string | null; title: string; html: string; visibility: string | null }[] = []
   const stored = new Set<string>()
@@ -443,7 +443,7 @@ describe('publish --watch', () => {
     await writeFile(join(dir, 'index.html'), '<title>One</title>')
     const w = watchIo(server.origin)
     expect(await main(['publish', 'site', '--watch', '--workspace', 'Acme'], w.io)).toBe(1)
-    expect(w.out.stderr).toContain("doesn't support --workspace yet. Update it to 1.2.0 or later, or leave out --workspace to use Personal.")
+    expect(w.out.stderr).toContain("doesn't support --workspace yet. Update it to 1.3.0 or later, or leave out --workspace to use Personal.")
     expect(server.published).toHaveLength(0)
     expect(await main(['list', '--workspace', 'Acme'], watchIo(server.origin).io)).toBe(1)
   })

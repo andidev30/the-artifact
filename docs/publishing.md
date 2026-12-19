@@ -15,7 +15,7 @@ The gallery shows a screenshot of each page, taken on the server a few seconds a
 
 ## Tools
 
-An agent acts in every workspace you are in, with your permissions in each. Tools that make a new page or look inside a workspace take a `workspace`: `personal`, or the id or name of an organization you are a member of. When you have more than one workspace and the agent wasn't told which, the tool answers with the list instead of guessing, and the agent asks you (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)). Tools that take an `artifact_id` act on the page where it is. Agents connected before version 1.2.0 and [access tokens](/docs/connect-your-agent#publishing-from-ci) act in one workspace, and on pages elsewhere only as far as they are shared with you directly or by link. `POST /api/publish` follows the same rules.
+An agent acts in every workspace you are in, with your permissions in each. Tools that make a new page or look inside a workspace take a `workspace`: `personal`, or the id or name of an organization you are a member of. When you have more than one workspace and the agent wasn't told which, the tool answers with the list instead of guessing, and the agent asks you (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)). Tools that take an `artifact_id` act on the page where it is. Agents connected before version 1.3.0 and [access tokens](/docs/connect-your-agent#publishing-from-ci) act in one workspace, and on pages elsewhere only as far as they are shared with you directly or by link. `POST /api/publish` follows the same rules.
 
 ### list_workspaces
 

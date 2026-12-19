@@ -199,8 +199,8 @@ Only releases that need you to do something are listed. Each section is copied i
   Postgres already ran as its own user, so its volume is fine. The Helm chart is unchanged.
 - **Email needs an encrypted connection.** Without `SMTP_SECURE=true`, the app now sends only after the mail server agrees to STARTTLS; before, it sent in plain text when the server didn't offer it. A mail server on the same machine is exempt. If yours is a relay without TLS on a network you trust, set `SMTP_REQUIRE_TLS=false` (`smtp.requireTls: false` in Helm values), or sign-in links and invitations stop being sent.
 
-## Upgrading to 1.2.0
+## Upgrading to 1.3.0
 
 - **Agents publish to every workspace of the person.** The consent screen no longer asks for a workspace: an agent connected from now on reaches the personal workspace and every organization of the person, with their role in each, and asks which workspace when a new page could go to more than one. Agents connected before keep their one workspace until they are disconnected and connected again. Access tokens don't change. See [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace).
 - **Update the command line to 0.7.0** if people with more than one workspace use it. After signing in again, `publish` and `list` need `--workspace` for them, which older versions don't have. Access tokens in CI keep working with any version.
-- **The database gains a column** on `oauth_grants` and `oauth_tokens`. It is added on the first start, and 1.1.x still runs on the new schema.
+- **The database gains a column** on `oauth_grants` and `oauth_tokens`. It is added on the first start, and 1.2.x still runs on the new schema.

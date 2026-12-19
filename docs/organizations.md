@@ -66,7 +66,7 @@ Owners and admins can check **Require two-factor sign-in** under **General** in 
 
 Members without it are sent to **Sign-in security** the next time they sign in. Until they add a passkey or an authenticator app, they can't open the organization's gallery, folders or settings in the app, see its pages (except ones shared with them directly or by link, even pages they published there), publish to it with an agent or make access tokens for it. The notice on their pages says so. They can still leave the organization.
 
-Their agents can't reach the organization or its pages, agents connected to it alone before version 1.2.0 and access tokens made for it stop working, and their other agents and tokens can't reach its pages either. So before you turn it on, check under **Members** that people whose CI publishes to the organization have **2FA on**. Nothing is deleted: their agents and tokens work again as soon as they add a second factor, and turning the requirement off lets everyone back in at once.
+Their agents can't reach the organization or its pages, agents connected to it alone before version 1.3.0 and access tokens made for it stop working, and their other agents and tokens can't reach its pages either. So before you turn it on, check under **Members** that people whose CI publishes to the organization have **2FA on**. Nothing is deleted: their agents and tokens work again as soon as they add a second factor, and turning the requirement off lets everyone back in at once.
 
 Only an instance admin can reset someone's second factor if they lose it; owners and admins of an organization can't.
 
