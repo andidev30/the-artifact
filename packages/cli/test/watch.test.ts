@@ -263,8 +263,9 @@ describe('watching a real folder', () => {
   })
 })
 
-// A stand-in for the server: POST /api/publish, and /mcp with or without direct uploads
-async function fakeServer(opts: { uploads?: boolean; failPublish?: number[] } = {}) {
+// A stand-in for the server: POST /api/publish, and /mcp with or without direct uploads. allWorkspaces
+// leaves out: a server before 1.2, whose whoami doesn't say and whose tools drop a workspace argument
+async function fakeServer(opts: { uploads?: boolean; failPublish?: number[]; allWorkspaces?: boolean } = {}) {
   const published: { id: string | null; title: string; html: string; visibility: string | null }[] = []
   const stored = new Set<string>()
   const put: string[] = []
@@ -285,6 +286,10 @@ async function fakeServer(opts: { uploads?: boolean; failPublish?: number[] } = 
       res.end(JSON.stringify(value))
     }
     const raw = await body(req)
+    if (req.url === '/api/whoami') {
+      const me = { email: 'ana@example.com', name: 'Ana', workspace: { id: null, name: 'Personal' }, client: 'test' }
+      return json(200, opts.allWorkspaces === undefined ? me : { ...me, all_workspaces: opts.allWorkspaces, workspaces: [me.workspace] })
+    }
     if (req.url === '/api/publish') {
       requests++
       if (opts.failPublish?.includes(requests)) return json(400, { error: 'This account is past its limit.' })
@@ -429,6 +434,18 @@ describe('publish --watch', () => {
     await until(() => w.out.stderr.includes('Sent 1 of 2 files'))
     w.controller.abort()
     expect(await run).toBe(0)
+  })
+
+  it('refuses --workspace on a server that would ignore it, before publishing anything', async () => {
+    server = await fakeServer({ uploads: true })
+    const dir = join(tmp, 'site')
+    await mkdir(dir)
+    await writeFile(join(dir, 'index.html'), '<title>One</title>')
+    const w = watchIo(server.origin)
+    expect(await main(['publish', 'site', '--watch', '--workspace', 'Acme'], w.io)).toBe(1)
+    expect(w.out.stderr).toContain("doesn't support --workspace yet. Update it to 1.2.0 or later, or leave out --workspace to use Personal.")
+    expect(server.published).toHaveLength(0)
+    expect(await main(['list', '--workspace', 'Acme'], watchIo(server.origin).io)).toBe(1)
   })
 
   it('refuses --watch with --dry-run or --only, and --poll without --watch', async () => {

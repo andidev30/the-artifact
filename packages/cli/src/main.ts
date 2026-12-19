@@ -2,7 +2,19 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
-import { callTool, canUpload, type PageContent, publishByUpload, publishPage, type Published, StorageUnreachable, VERSION, type WhoAmI, whoami } from './api.ts'
+import {
+  type Auth,
+  callTool,
+  canUpload,
+  type PageContent,
+  publishByUpload,
+  publishPage,
+  type Published,
+  StorageUnreachable,
+  VERSION,
+  type WhoAmI,
+  whoami,
+} from './api.ts'
 import { browserLogin, resolveAuth, resolveServer, revoke } from './auth.ts'
 import { type Env, normalizeServer, readCredentials, readLink, saveLink, type Saved, updateCredentials, LINK_FILE } from './config.ts'
 import { CliError, SignedOutError, UsageError } from './errors.ts'
@@ -350,6 +362,7 @@ async function watchAndPublish(io: Io, values: Values, given: string, target: st
   if (!info) throw new CliError(`There is no file or folder at ${given}.`)
   const server = await resolveServer(str(values, 'server'), io.env)
   const auth = await resolveAuth(server, { token: str(values, 'token'), env: io.env })
+  await checkWorkspaceSupport(auth, values)
   const log = (line: string) => io.stderr.write(`${line}\n`)
   const state = {
     id: await pageToPublish(io, values, given, target, server),
@@ -443,6 +456,7 @@ async function list(io: Io, { positionals, values }: Parsed) {
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) throw new UsageError('--limit is a number from 1 to 100.')
   const server = await resolveServer(str(values, 'server'), io.env)
   const auth = await resolveAuth(server, { token: str(values, 'token'), env: io.env })
+  await checkWorkspaceSupport(auth, values)
   const args: Record<string, unknown> = {}
   for (const key of ['workspace', 'query', 'folder', 'tag', 'cursor']) if (str(values, key) !== undefined) args[key] = str(values, key)
   if (limit !== undefined) args.limit = limit
@@ -560,6 +574,17 @@ async function whoamiCommand(io: Io, { positionals, values }: Parsed) {
   const via = auth.source === 'env' ? ' (THE_ARTIFACT_TOKEN)' : auth.source === 'flag' ? ' (--token)' : ''
   const line = me.all_workspaces ? `${me.email} on ${server}${via}, ${publishesTo(me)}` : `${me.email} in ${me.workspace.name} on ${server}${via}`
   print(io, values, { server, ...me }, line)
+}
+
+// Servers before 1.2 drop tool arguments they don't know, so --workspace sent over MCP (list, and
+// publishing by upload) would be ignored there and the page would land in, or be listed from, the
+// sign-in's workspace. Their whoami has no all_workspaces, so ask first.
+async function checkWorkspaceSupport(auth: Auth, values: Values) {
+  if (str(values, 'workspace') === undefined) return
+  const me = await whoami(auth)
+  if (me.all_workspaces === undefined) {
+    throw new CliError(`${auth.server} doesn't support --workspace yet. Update it to 1.2.0 or later, or leave out --workspace to use ${me.workspace.name}.`)
+  }
 }
 
 // A sign-in that reaches every workspace lists them; a token for one (or an older server) names it
