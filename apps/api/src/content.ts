@@ -346,6 +346,13 @@ export async function downloadLink(userId: string, artifact: Artifact, version: 
   return `${env.appUrl}/api/artifacts/${artifact.slug}/download?version=${version}&token=${token}`
 }
 
+// The address a frame opens a version at for this person, as the app's viewer does: on CONTENT_ORIGIN
+// when there is one, under a link token that is checked again on every request (MCP app, mcp-app.ts)
+export async function frameLink(userId: string, artifact: Artifact, version: number, scope?: Scope) {
+  const token = await signContentLink(userId, artifact, version, Date.now(), scope)
+  return `${env.contentOrigin ?? env.appUrl}/api/artifacts/${artifact.slug}/v/${version}/~${token}/`
+}
+
 // The version a download asks for ([?version=<n>][&token=<link token>], the current one without a
 // number), with the same access as viewing it; null when it is missing or not theirs to open
 async function versionToDownload(c: Context<AuthEnv>) {
