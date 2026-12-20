@@ -72,7 +72,9 @@ function servers(ports: { api: number; web: number }, selfHosted: boolean, datab
       },
     },
     {
-      command: `pnpm --filter @the-artifact/web exec vite --port ${ports.web} --strictPort`,
+      // --bypass-lock: Vite 8.4 refuses a second dev server for the same project, and the hosted and
+      // self-hosted servers run side by side from apps/web on purpose
+      command: `pnpm --filter @the-artifact/web exec vite --port ${ports.web} --strictPort --bypass-lock`,
       url: webUrl(ports),
       reuseExistingServer: false,
       env: { API_URL: `http://localhost:${ports.api}`, VITE_APP_URL: '' },
