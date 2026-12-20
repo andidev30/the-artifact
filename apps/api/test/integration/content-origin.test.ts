@@ -97,6 +97,7 @@ describe('with CONTENT_ORIGIN', () => {
     const page = await publish({
       userId: owner.id,
       email: owner.email,
+      scope: { organizationId: null },
       organizationId: null,
       clientName: 'test-client',
       title: 'Site',

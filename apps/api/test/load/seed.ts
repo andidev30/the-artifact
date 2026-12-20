@@ -182,6 +182,7 @@ const publishSite = async (kind: 'link' | 'organization', i: number) => {
   const page = await publish({
     userId: owner.id,
     email: owner.email,
+    scope: { organizationId: kind === 'organization' ? org.id : null },
     organizationId: kind === 'organization' ? org.id : null,
     clientName: client.name,
     title,

@@ -24,7 +24,7 @@ the-artifact --help
 the-artifact login
 ```
 
-opens your browser to sign in and pick the workspace to publish to. Add `--server https://your-server` to sign in to a self-hosted install instead of the hosted service. The sign-in is saved per server in `~/.config/the-artifact/credentials.json` (`%APPDATA%\the-artifact` on Windows), readable only by you, and the server becomes the default for later commands. It shows under **Account settings → Connected agents** as **The Artifact CLI**.
+opens your browser to sign in. The CLI can then publish to your personal workspace and every organization you are in; name one with `--workspace` when you have more than one. Add `--server https://your-server` to sign in to a self-hosted install instead of the hosted service. The sign-in is saved per server in `~/.config/the-artifact/credentials.json` (`%APPDATA%\the-artifact` on Windows), readable only by you, and the server becomes the default for later commands. It shows under **Account settings → Connected agents** as **The Artifact CLI**.
 
 On a machine without a browser, create an access token in **Account settings → Access tokens** and save it:
 
@@ -50,7 +50,8 @@ When `.the-artifact.json` names the page, the CLI says which page it publishes t
 | `--id <page>` | Publish a new version of this page, by its id or link |
 | `--entry <path>` | The HTML file in the folder that is the page, instead of `index.html` |
 | `--visibility <who>` | `restricted`, `organization` or `link` |
-| `--folder <name>` | File the page into this folder of the workspace |
+| `--workspace <name>` | Where a new page goes: `personal`, or an organization's name or id. Needed when you have more than one workspace |
+| `--folder <name>` | File the page into this folder of its workspace |
 | `--ignore <glob>` | Leave out matching files, like `'*.map'`; repeat for more |
 | `--only <path>` | Send only this file (or glob) and keep the page's other files as they are; repeat for more |
 | `--remove <path>` | Remove this file from the page and keep the others; repeat for more |

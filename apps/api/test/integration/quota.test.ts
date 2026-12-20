@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 function republish(owner: TestUser, slug: string, html: string) {
-  return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 'test', title: 'Page', html, slug })
+  return publish({ userId: owner.id, email: owner.email, scope: { organizationId: null }, organizationId: null, clientName: 'test', title: 'Page', html, slug })
 }
 
 describe('workspace quotas on a self-hosted server', () => {

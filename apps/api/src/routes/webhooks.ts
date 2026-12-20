@@ -1,4 +1,5 @@
 import { and, count, desc, eq, isNull } from 'drizzle-orm'
+import { isBlocked } from '../auth/factors.js'
 import { Hono, type Context } from 'hono'
 import { audit } from '../audit.js'
 import { requireUser, type AuthEnv } from '../auth/session.js'
@@ -208,7 +209,7 @@ function routes(resolve: (c: Context<AuthEnv>) => Promise<Scope | null>) {
 export const organizationWebhooks = routes(async (c) => {
   const orgId = c.req.param('orgId') ?? ''
   const user = c.get('user')!
-  if (!UUID_RE.test(orgId) || user.blockedOrgs.includes(orgId)) return null
+  if (!UUID_RE.test(orgId) || isBlocked(user.blockedOrgs, orgId)) return null
   const [row] = await db
     .select({ role: schema.memberships.role, name: schema.organizations.name })
     .from(schema.memberships)

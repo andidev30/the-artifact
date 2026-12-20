@@ -69,8 +69,9 @@ export function fromApp(page: Page) {
 }
 
 // What an MCP client does: register, authorize, get consent from the signed-in browser, exchange the code.
-// page.request shares the browser's cookies and goes through the web app's proxy.
-export async function connectAgent(page: Page, organizationId: string | null = null) {
+// page.request shares the browser's cookies and goes through the web app's proxy. The connection
+// reaches every workspace of the person; name one per call with workspace when there is more than one.
+export async function connectAgent(page: Page) {
   const request = page.request
   const redirectUri = 'http://127.0.0.1:43999/callback'
   const client = await (await request.post('/oauth/register', { data: { client_name: 'e2e-agent', redirect_uris: [redirectUri] } })).json()
@@ -83,7 +84,7 @@ export async function connectAgent(page: Page, organizationId: string | null = n
   })
   const requestId = new URL(authorize.headers().location).searchParams.get('request')!
 
-  const approved = await (await request.post(`/api/oauth/requests/${requestId}/approve`, { headers: fromApp(page), data: { organizationId } })).json()
+  const approved = await (await request.post(`/api/oauth/requests/${requestId}/approve`, { headers: fromApp(page), data: {} })).json()
   const code = new URL(approved.redirect).searchParams.get('code')!
   const tokens = await (
     await request.post('/oauth/token', { form: { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri } })
@@ -98,6 +99,8 @@ type PublishArgs = {
   visibility?: string
   artifact_id?: string
   folder?: string
+  // "personal", or an organization's id or name; needed for a new page when the person has more than one workspace
+  workspace?: string
   files?: { path: string; content: string; encoding?: 'utf8' | 'base64' }[]
 }
 

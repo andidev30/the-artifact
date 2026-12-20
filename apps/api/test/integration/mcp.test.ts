@@ -46,6 +46,7 @@ describe('MCP over /mcp', () => {
       'list_folders',
       'list_versions',
       'list_views',
+      'list_workspaces',
       'move_artifact',
       'prepare_upload',
       'publish_artifact',
@@ -354,6 +355,123 @@ describe('MCP over /mcp', () => {
 })
 
 // The official client on the 2026-07-28 revision: per-request envelope, negotiated with server/discover
+describe('choosing a workspace per call', () => {
+  async function withOrg() {
+    const user = await createUser({ email: 'dev@example.com' })
+    const org = await createOrg(user, 'Acme', 'acme')
+    const { access_token } = await connectAgent(user)
+    return { user, org, token: access_token }
+  }
+
+  async function workspaceOf(text: string) {
+    const [row] = await db
+      .select()
+      .from(schema.artifacts)
+      .where(eq(schema.artifacts.slug, slugFrom(text)))
+    return row.organizationId
+  }
+
+  it('tells agents to ask, and lists the workspaces, when a new page has more than one place to go', async () => {
+    const { org, token } = await withOrg()
+    const init = await (
+      await mcpRequest(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } })
+    ).json()
+    expect(init.result.instructions).toContain('ask them which workspace')
+
+    const unnamed = await callTool(token, 'publish_artifact', { title: 'Chart', html: HTML })
+    expect(unnamed.isError).toBe(true)
+    expect(unnamed.text).toContain('You have more than one workspace')
+    expect(unnamed.text).toContain('- personal (your personal workspace)')
+    expect(unnamed.text).toContain(`- ${org.id} (Acme)`)
+    expect(unnamed.text).toContain('ask them')
+    expect(await db.select().from(schema.artifacts)).toHaveLength(0)
+
+    const listed = await callTool(token, 'list_workspaces', {})
+    expect(listed.text).toContain('- personal (your personal workspace)')
+    expect(listed.text).toContain(`- ${org.id} (Acme, owner)`)
+    expect((await callTool(token, 'list_artifacts', {})).text).toContain('You have more than one workspace')
+    expect((await callTool(token, 'list_folders', {})).text).toContain('You have more than one workspace')
+  })
+
+  it('publishes to the workspace named by id, name or personal, and lists each one', async () => {
+    const { org, token } = await withOrg()
+    const byName = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, workspace: 'acme' })
+    expect(byName.isError).toBe(false)
+    expect(await workspaceOf(byName.text)).toBe(org.id)
+    expect(byName.text).toContain('everyone in your organization')
+    const byId = await callTool(token, 'publish_artifact', { title: 'Team 2', html: HTML, workspace: org.id, folder: 'Reports' })
+    expect(await workspaceOf(byId.text)).toBe(org.id)
+    const mine = await callTool(token, 'publish_artifact', { title: 'Mine', html: HTML, workspace: 'personal' })
+    expect(await workspaceOf(mine.text)).toBeNull()
+
+    const team = await callTool(token, 'list_artifacts', { workspace: 'Acme' })
+    expect(team.text).toContain(slugFrom(byName.text))
+    expect(team.text).not.toContain(slugFrom(mine.text))
+    expect((await callTool(token, 'list_artifacts', { workspace: 'personal' })).text).toContain(slugFrom(mine.text))
+    expect((await callTool(token, 'list_folders', { workspace: org.id })).text).toContain('Reports (1 page)')
+
+    // A new version stays where its page is, without naming it; naming another is refused
+    const again = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), folder: 'Reports' })
+    expect(again.isError).toBe(false)
+    expect(again.text).toContain('Folder: Reports')
+    // Ids match whatever their case
+    const upper = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), workspace: org.id.toUpperCase() })
+    expect(upper.isError).toBe(false)
+    const elsewhere = await callTool(token, 'publish_artifact', { title: 'Team', html: HTML, artifact_id: slugFrom(byName.text), workspace: 'personal' })
+    expect(elsewhere).toMatchObject({ isError: true, text: expect.stringContaining('This page is in another workspace') })
+    expect((await callTool(token, 'update_files', { artifact_id: slugFrom(byName.text), files: [{ path: 'a.css', content: 'p{}' }] })).isError).toBe(false)
+  })
+
+  it("refuses workspaces the person isn't in, with the ones they can use", async () => {
+    const { token } = await withOrg()
+    const stranger = await createUser()
+    const theirs = await createOrg(stranger, 'Other', 'other')
+    for (const workspace of [theirs.id, 'Other', 'nowhere']) {
+      const res = await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace })
+      expect(res).toMatchObject({ isError: true, text: expect.stringContaining('Workspaces you can use:') })
+    }
+    expect(await db.select().from(schema.artifacts)).toHaveLength(0)
+  })
+
+  it('needs no workspace for someone with only a personal one', async () => {
+    const { token } = await setup()
+    const res = await callTool(token, 'publish_artifact', { title: 'Chart', html: HTML })
+    expect(res.isError).toBe(false)
+    expect(await workspaceOf(res.text)).toBeNull()
+    expect((await callTool(token, 'list_workspaces', {})).text).toContain('workspace can be left out')
+  })
+
+  it('has the roles of the person in every workspace', async () => {
+    const owner = await createUser()
+    const org = await createOrg(owner, 'Acme', 'acme')
+    const admin = await createUser()
+    await addMember(org.id, admin, 'admin')
+    const token = (await connectAgent(admin)).access_token
+    const ownerToken = (await connectAgent(owner)).access_token
+    const publish = await callTool(ownerToken, 'publish_artifact', { title: 'Plan', html: HTML, workspace: org.id, visibility: 'private' })
+    const slug = slugFrom(publish.text)
+    // An admin edits every page of the organization, as in the app
+    expect((await callTool(token, 'rename_artifact', { artifact_id: slug, title: 'Plan v2' })).isError).toBe(false)
+    const own = await callTool(token, 'publish_artifact', { title: 'Mine', html: HTML, workspace: 'personal' })
+    expect((await callTool(token, 'delete_artifact', { artifact_id: slugFrom(own.text) })).isError).toBe(false)
+  })
+
+  it('keeps a connection made for one workspace in it', async () => {
+    const user = await createUser()
+    const org = await createOrg(user, 'Acme', 'acme')
+    const token = (await connectAgent(user, org.id)).access_token
+    const res = await callTool(token, 'publish_artifact', { title: 'X', html: HTML })
+    expect(await workspaceOf(res.text)).toBe(org.id)
+    expect((await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: 'acme' })).isError).toBe(false)
+    expect((await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: org.id.toUpperCase() })).isError).toBe(false)
+    const other = await callTool(token, 'publish_artifact', { title: 'X', html: HTML, workspace: 'personal' })
+    expect(other).toMatchObject({ isError: true, text: expect.stringContaining('This token publishes to Acme only') })
+    const listed = await callTool(token, 'list_workspaces', {})
+    expect(listed.text).toContain(`${org.id} (Acme, owner)`)
+    expect(listed.text).not.toContain('personal')
+  })
+})
+
 describe('MCP over /mcp for 2026-07-28 clients', () => {
   async function connect(token?: string) {
     const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
@@ -386,6 +504,7 @@ describe('MCP over /mcp for 2026-07-28 clients', () => {
       'list_folders',
       'list_versions',
       'list_views',
+      'list_workspaces',
       'move_artifact',
       'prepare_upload',
       'publish_artifact',

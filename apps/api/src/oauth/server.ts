@@ -162,12 +162,17 @@ oauth.get('/oauth/authorize', async (c) => {
   return c.redirect(consent.toString())
 })
 
-async function issueTokens(clientId: string, userId: string, organizationId: string | null) {
+// The workspaces a connection acts in: every one the person is in, or (connections made before
+// agents chose a workspace per call) one
+type ConnectionScope = { organizationId: string | null; allWorkspaces: boolean }
+
+async function issueTokens(clientId: string, userId: string, scope: ConnectionScope) {
   const access = randomToken()
   const refresh = randomToken()
+  const { organizationId, allWorkspaces } = scope
   await db.insert(schema.oauthTokens).values([
-    { id: hashToken(access), kind: 'access', clientId, userId, organizationId, expiresAt: new Date(Date.now() + ACCESS_TTL) },
-    { id: hashToken(refresh), kind: 'refresh', clientId, userId, organizationId, expiresAt: new Date(Date.now() + REFRESH_TTL) },
+    { id: hashToken(access), kind: 'access', clientId, userId, organizationId, allWorkspaces, expiresAt: new Date(Date.now() + ACCESS_TTL) },
+    { id: hashToken(refresh), kind: 'refresh', clientId, userId, organizationId, allWorkspaces, expiresAt: new Date(Date.now() + REFRESH_TTL) },
   ])
   return {
     access_token: access,
@@ -200,15 +205,26 @@ export async function workspaceRefusal(userId: string, organizationId: string | 
   return null
 }
 
+// The organizations a connection reaches, for their audit logs: its own one, or for a connection to
+// every workspace, each organization the person is in now
+export async function connectionOrganizations(userId: string, scopes: ConnectionScope[]): Promise<string[]> {
+  const ids = scopes.map((s) => s.organizationId).filter((id): id is string => Boolean(id))
+  if (scopes.some((s) => s.allWorkspaces)) {
+    const rows = await db.select({ id: schema.memberships.organizationId }).from(schema.memberships).where(eq(schema.memberships.userId, userId))
+    ids.push(...rows.map((r) => r.id))
+  }
+  return [...new Set(ids)]
+}
+
 // For the audit log of each organization an agent was connected to or disconnected from
 export async function auditAgent(
   action: 'agent.connected' | 'agent.disconnected',
   clientId: string,
   userId: string,
-  organizationIds: (string | null)[],
+  scopes: ConnectionScope[],
   details: Record<string, unknown> = {},
 ) {
-  const orgs = [...new Set(organizationIds.filter((id): id is string => Boolean(id)))]
+  const orgs = await connectionOrganizations(userId, scopes)
   if (!orgs.length) return
   const [row] = await db
     .select({ client: schema.oauthClients.name, email: schema.users.email })
@@ -226,14 +242,8 @@ async function endConnection(clientId: string, userId: string, via: 'agent' | 't
   const ended = await db
     .delete(schema.oauthTokens)
     .where(and(eq(schema.oauthTokens.clientId, clientId), eq(schema.oauthTokens.userId, userId)))
-    .returning({ organizationId: schema.oauthTokens.organizationId })
-  await auditAgent(
-    'agent.disconnected',
-    clientId,
-    userId,
-    ended.map((t) => t.organizationId),
-    { via },
-  )
+    .returning({ organizationId: schema.oauthTokens.organizationId, allWorkspaces: schema.oauthTokens.allWorkspaces })
+  await auditAgent('agent.disconnected', clientId, userId, ended, { via })
 }
 
 oauth.post('/oauth/token', async (c) => {
@@ -254,9 +264,9 @@ oauth.post('/oauth/token', async (c) => {
     if (params.redirect_uri && params.redirect_uri !== grant.redirectUri) return tokenError(c, 'invalid_grant', 'redirect_uri does not match.')
     if (!pkceMatches(params.code_verifier, grant.codeChallenge)) return tokenError(c, 'invalid_grant', 'PKCE verification failed.')
     // Approved for an organization, then removed from it before the code was exchanged
-    const refused = await workspaceRefusal(grant.userId, grant.organizationId)
+    const refused = grant.allWorkspaces ? null : await workspaceRefusal(grant.userId, grant.organizationId)
     if (refused) return tokenError(c, 'invalid_grant', refused)
-    const tokens = await issueTokens(grant.clientId, grant.userId, grant.organizationId)
+    const tokens = await issueTokens(grant.clientId, grant.userId, grant)
     track({ event: 'agent_connected', userId: grant.userId, detail: 'oauth' })
     return c.json(tokens)
   }
@@ -269,7 +279,7 @@ oauth.post('/oauth/token', async (c) => {
     if (!found || found.expiresAt.getTime() < Date.now()) return tokenError(c, 'invalid_grant', 'The refresh token is invalid or expired.')
     if (params.client_id && params.client_id !== found.clientId) return tokenError(c, 'invalid_grant', 'The token was issued to another client.')
     // Refused without using the token up, so it works again once a missing second factor is added
-    const refused = found.usedAt ? null : await workspaceRefusal(found.userId, found.organizationId)
+    const refused = found.usedAt || found.allWorkspaces ? null : await workspaceRefusal(found.userId, found.organizationId)
     if (refused) return tokenError(c, 'invalid_grant', refused)
     // Refresh tokens rotate and the used one is kept. Seeing it again means two parties hold the
     // connection, and there is no telling which is the client, so it ends for both (OAuth 2.1, section 4.3.1).
@@ -282,7 +292,7 @@ oauth.post('/oauth/token', async (c) => {
       await endConnection(found.clientId, found.userId, 'token_reused')
       return tokenError(c, 'invalid_grant', 'The refresh token was already used. Connect again.')
     }
-    return c.json(await issueTokens(old.clientId, old.userId, old.organizationId))
+    return c.json(await issueTokens(old.clientId, old.userId, old))
   }
 
   return tokenError(c, 'unsupported_grant_type', 'Use authorization_code or refresh_token.')
@@ -306,10 +316,13 @@ oauth.post('/oauth/revoke', async (c) => {
 export type McpAuth = {
   userId: string
   email: string
-  organizationId: string | null
+  // The one workspace the token acts in (organizationId null: personal), or null for a connection
+  // that acts in every workspace the person is in and names one per call. The same shape as
+  // Viewer.workspace in artifacts.ts.
+  workspace: { organizationId: string | null } | null
   clientName: string
-  // Organizations that require a second factor this person hasn't set up. The token's own workspace
-  // is never one of them (the token is refused then); pages in the others stay closed to it.
+  // Organizations that require a second factor this person hasn't set up. A one-workspace token's
+  // own workspace is never one of them (the token is refused then); pages in the others stay closed to it.
   blockedOrgs: string[]
 }
 
@@ -338,9 +351,16 @@ export async function authenticateBearer(header: string | undefined): Promise<Mc
     )
     .where(and(eq(schema.oauthTokens.id, hashToken(token)), eq(schema.oauthTokens.kind, 'access')))
   if (!row || row.token.expiresAt.getTime() < Date.now() || row.suspendedAt) return null
-  if (row.token.organizationId && !row.role) return null
+  const scoped = !row.token.allWorkspaces
+  if (scoped && row.token.organizationId && !row.role) return null
   const blockedOrgs = await blockedOrganizations(row.token.userId)
-  if (row.token.organizationId && blockedOrgs.includes(row.token.organizationId)) return null
+  if (scoped && row.token.organizationId && blockedOrgs.includes(row.token.organizationId)) return null
   await db.update(schema.oauthTokens).set({ lastUsedAt: new Date() }).where(eq(schema.oauthTokens.id, row.token.id))
-  return { userId: row.token.userId, email: row.email, organizationId: row.token.organizationId, clientName: row.clientName, blockedOrgs }
+  return {
+    userId: row.token.userId,
+    email: row.email,
+    workspace: scoped ? { organizationId: row.token.organizationId } : null,
+    clientName: row.clientName,
+    blockedOrgs,
+  }
 }

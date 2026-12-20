@@ -1,4 +1,5 @@
 import { and, asc, count, eq, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import { isBlocked } from './auth/factors.js'
 import { canEdit, inScope, pagesInWorkspace, type Viewer } from './artifacts.js'
 import { db, schema } from './db/index.js'
 import type { Artifact, Folder } from './db/schema.js'
@@ -42,7 +43,7 @@ export type Member = { id: string; blockedOrgs?: readonly string[] }
 export async function belongsTo(member: Member, ws: Workspace): Promise<boolean> {
   const viewerId = member.id
   if (!ws.organizationId) return ws.userId === viewerId
-  if (!UUID_RE.test(ws.organizationId) || member.blockedOrgs?.includes(ws.organizationId)) return false
+  if (!UUID_RE.test(ws.organizationId) || isBlocked(member.blockedOrgs, ws.organizationId)) return false
   const [m] = await db
     .select({ role: schema.memberships.role })
     .from(schema.memberships)

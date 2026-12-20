@@ -6,7 +6,7 @@ The Artifact is an MCP server that speaks streamable HTTP at:
 {{MCP_URL}}
 ```
 
-Add it once. The first time the agent connects, it opens your browser: sign in, pick the workspace the agent should publish to, and choose **Allow**.
+Add it once. The first time the agent connects, it opens your browser: sign in and choose **Allow**. The agent can then publish to your personal workspace and every organization you are in; see [Choosing a workspace](#choosing-a-workspace).
 
 Use this address exactly as shown. The sign-in your agent gets is tied to it.
 
@@ -252,20 +252,22 @@ A client that can't do this can send an [access token](#publishing-from-ci) as a
 
 ## Choosing a workspace
 
-A connection publishes to one workspace: your personal workspace or one of your organizations. To publish somewhere else, disconnect the agent in **Account settings → Connected agents** and connect it again.
+One connection reaches every workspace you are in: your personal workspace and each of your organizations. You pick the workspace when you ask for a page:
 
-The workspace also limits what the agent can do to pages you already have:
+- **Name it in the prompt**, for example "publish this to Acme" or "put it in my personal workspace". The agent passes it on as `workspace`.
+- **Leave it out**, and the agent asks you which one before it publishes a new page, as long as you have more than one. With only a personal workspace, pages go there without asking.
 
-- **In its workspace**, it has your permissions: it edits, shares and deletes the pages you own there, and in an organization everything your role allows (owners and admins edit every page, members open pages shared with the organization).
-- **Elsewhere**, it has only what is shared with you directly (as a viewer or editor) or by link, as if someone had sent you the link. Owning a page or being an admin in another organization doesn't count. An agent for your personal workspace can't open or change an organization's pages, and an agent for an organization can't open or change your personal pages, unless they are shared that way.
+A new version of a page stays in the page's workspace, so updating a page never needs one. To move a page somewhere else, ask the agent to move it, or use **Move to workspace** in the app.
 
-To work on pages in another workspace, connect a second agent to it. [Access tokens](#publishing-from-ci) follow the same rule.
+In each workspace the agent has your permissions there: it edits, shares and deletes the pages you own, and in an organization everything your role allows (owners and admins edit every page, members open pages shared with the organization). An organization that [requires two-factor sign-in](/docs/organizations#requiring-two-factor-sign-in) stays closed to it until you set it up, and an organization you leave closes to it at once.
+
+Agents connected before version 1.3.0 keep publishing to the one workspace they were connected to, and reach other workspaces only through pages shared with you directly or by link. Disconnect one in **Account settings → Connected agents** and connect it again to let it use every workspace. [Access tokens](#publishing-from-ci) always act in one workspace.
 
 ## Disconnecting
 
-**Account settings → Connected agents** lists every agent with access, the workspace it publishes to, and when it was last used. **Disconnect** revokes its access at once; the agent has to sign in again to publish.
+**Account settings → Connected agents** lists every agent with access, the workspaces it publishes to (all your workspaces, or one for agents connected before), and when it was last used. **Disconnect** revokes its access at once; the agent has to sign in again to publish.
 
-An agent is also disconnected when it leaves an organization's workspace (you leave or are removed), when your account is suspended, and when one of its refresh tokens is used a second time, which happens when a copy of the token is used somewhere else. Connect it again to go on. The [command line](/docs/publishing#command-line) shows there as **The Artifact CLI**, and `the-artifact logout` disconnects it too.
+An agent connected to one organization is also disconnected when you leave it or are removed; an agent for all your workspaces just loses that organization. Every agent is disconnected when your account is suspended, and when one of its refresh tokens is used a second time, which happens when a copy of the token is used somewhere else. Connect it again to go on. The [command line](/docs/publishing#command-line) shows there as **The Artifact CLI**, and `the-artifact logout` disconnects it too.
 
 ## Publishing from CI
 
@@ -275,7 +277,7 @@ A CI job (a test report, a nightly dashboard) can't open a browser to sign in. G
 2. Copy the token. It starts with `art_` and is shown once; only a hash of it is stored.
 3. Save it as a secret where the job runs, e.g. a GitHub Actions secret named `ARTIFACT_TOKEN`.
 
-A token acts for you in that one workspace, with your permissions, like a connected agent: outside it, it reaches only pages shared with you directly or by link (see [Choosing a workspace](#choosing-a-workspace)). It works as a bearer token for `POST /api/publish` (see [Publishing without an agent](/docs/publishing#publishing-without-an-agent)) and for every MCP tool at `{{MCP_URL}}`. It can't sign in to the app or make other tokens.
+A token acts for you in that one workspace, with your permissions: outside it, it reaches only pages shared with you directly or by link, as if someone had sent you the link. Owning a page or being an admin in another organization doesn't count there. It works as a bearer token for `POST /api/publish` (see [Publishing without an agent](/docs/publishing#publishing-without-an-agent)) and for every MCP tool at `{{MCP_URL}}`. It can't sign in to the app or make other tokens.
 
 **Account settings → Access tokens** lists your tokens with their workspace, when they were made and last used, and when they expire. **Revoke** stops a token at once: the next request with it is refused. A token also stops working when it expires, when you leave the organization it is for, or when your account is suspended, and while the organization [requires two-factor sign-in](/docs/organizations#requiring-two-factor-sign-in) and you haven't set it up. Owners and admins of an organization can see and revoke its members' tokens for it (see [Organizations](/docs/organizations#access-tokens)).
 

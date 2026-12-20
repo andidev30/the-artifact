@@ -15,7 +15,11 @@ The gallery shows a screenshot of each page, taken on the server a few seconds a
 
 ## Tools
 
-Tools that take an `artifact_id` act on pages in the agent's own workspace with your permissions there, and on pages anywhere else only as far as they are shared with you directly or by link (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)). `POST /api/publish` follows the same rule.
+An agent acts in every workspace you are in, with your permissions in each. Tools that make a new page or look inside a workspace take a `workspace`: `personal`, or the id or name of an organization you are a member of. When you have more than one workspace and the agent wasn't told which, the tool answers with the list instead of guessing, and the agent asks you (see [Choosing a workspace](/docs/connect-your-agent#choosing-a-workspace)). Tools that take an `artifact_id` act on the page where it is. Agents connected before version 1.3.0 and [access tokens](/docs/connect-your-agent#publishing-from-ci) act in one workspace, and on pages elsewhere only as far as they are shared with you directly or by link. `POST /api/publish` follows the same rules.
+
+### list_workspaces
+
+Lists the workspaces you can publish to: `personal` and each organization you are in, with its id, name and your role, as text and as structured content (`{ workspaces: [{ id, name, role, usable }], one_workspace }`). An organization that requires two-factor sign-in you haven't set up is marked, and can't be used until you do. It takes no arguments. For a connection to one workspace, it lists only that one.
 
 ### publish_artifact
 
@@ -27,8 +31,9 @@ Publishes a page and returns its link.
 | `html` | yes | The complete HTML document. For a multi-file page, the entry (`index.html`). |
 | `files` | no | Other files of the page: a list of `{ path, content, encoding }` (see below) |
 | `artifact_id` | no | Id or link of an existing page. Publishes a new version at the same link. |
+| `workspace` | no | Where a new page goes: `personal`, or the id or name of an organization you are a member of. Needed when you have more than one workspace; left out then, nothing is published and the answer lists your workspaces. A new version stays in its page's workspace, so leave it out with `artifact_id` (naming another workspace is refused). |
 | `visibility` | no | `private` (shown as **Restricted**), `organization` or `link` (see [Sharing](/docs/sharing)) |
-| `folder` | no | Name of a [folder](#folders) in the connected workspace, up to 80 characters. It is created if there is none by that name. An empty string takes the page out of its folder. Left out, a new page goes in no folder and an existing one stays where it is. |
+| `folder` | no | Name of a [folder](#folders) in the page's workspace, up to 80 characters. It is created if there is none by that name. An empty string takes the page out of its folder. Left out, a new page goes in no folder and an existing one stays where it is. |
 
 Each file in `files` has:
 
@@ -85,6 +90,7 @@ It answers with an `upload_id` and a link for each file that isn't stored yet, a
 | `upload_id` | yes | From `prepare_upload` |
 | `files` | yes | The same list as for `prepare_upload` |
 | `artifact_id` | no | Id or link of an existing page. Publishes a new version at the same link. |
+| `workspace` | no | As for `publish_artifact` |
 | `visibility` | no | As for `publish_artifact` |
 | `folder` | no | As for `publish_artifact` |
 | `update` | no | `true` keeps the files of the current version that `files` leaves out, as [`update_files`](#update_files) does. Needs `artifact_id`. |
@@ -95,10 +101,11 @@ Its structured content is the same as the answer of [`POST /api/publish`](#publi
 
 ### list_artifacts
 
-Lists the pages in the connected workspace, most recently updated first, with their ids, links, folders and tags. It answers 25 at a time; when there are more, the answer ends with a `cursor` the agent passes back for the next ones. The same list also comes as structured content, for scripts: `{ pages: [{ id, title, url, version, visibility, folder, tags, updated_at }], total, cursor }`, where `total` is only counted on the first batch and `cursor` is `null` when there are no more. `query`, `folder` and `tag` combine.
+Lists the pages in a workspace, most recently updated first, with their ids, links, folders and tags. It answers 25 at a time; when there are more, the answer ends with a `cursor` the agent passes back for the next ones. The same list also comes as structured content, for scripts: `{ pages: [{ id, title, url, version, visibility, folder, tags, updated_at }], total, cursor }`, where `total` is only counted on the first batch and `cursor` is `null` when there are no more. `query`, `folder` and `tag` combine.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
+| `workspace` | no | `personal`, or the id or name of an organization you are a member of. Needed when you have more than one workspace. |
 | `query` | no | Only pages whose title contains this, or whose text has these words (see [Search](#search)), ignoring case |
 | `folder` | no | Only pages in the folder with this name; an empty string for pages in no folder |
 | `tag` | no | Only pages with this [tag](#tags) |
@@ -107,17 +114,17 @@ Lists the pages in the connected workspace, most recently updated first, with th
 
 ### list_folders
 
-Lists the folders of the connected workspace, by name, with how many of the pages you can see are in each. It takes no arguments.
+Lists the folders of a workspace, by name, with how many of the pages you can see are in each. It takes `workspace`, as `list_artifacts` does.
 
 ### move_artifact
 
-Files a page into a folder, or takes it out of its folder, without publishing a new version. With `workspace`, it moves the page to another workspace first, like **Move to workspace** in the app (see [Moving a page to another workspace](/docs/sharing#moving-a-page-to-another-workspace)). For people who can edit the page, from the workspace the page is in, with an agent connected to that workspace; only the owner moves a page into or out of their personal workspace. The link stays the same.
+Files a page into a folder, or takes it out of its folder, without publishing a new version. With `workspace`, it moves the page to another workspace first, like **Move to workspace** in the app (see [Moving a page to another workspace](/docs/sharing#moving-a-page-to-another-workspace)). For people who can edit the page and are in the workspace it is in; only the owner moves a page into or out of their personal workspace. An agent connected to one workspace moves only pages in it. The link stays the same.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
 | `artifact_id` | yes | Id or link of the page |
-| `folder` | no | Folder name, created if there is none by that name, or an empty string to take the page out of its folder. Without `workspace`, a folder of the connected workspace; with it, a folder of that workspace. Needed unless `workspace` is given. |
-| `workspace` | no | `personal` for your personal workspace, or the id of an organization you are a member of. A wrong one is answered with the workspaces you can use and their ids. |
+| `folder` | no | Folder name, created if there is none by that name, or an empty string to take the page out of its folder. Without `workspace`, a folder of the page's workspace; with it, a folder of that workspace. Needed unless `workspace` is given. |
+| `workspace` | no | `personal` for your personal workspace, or the id or name of an organization you are a member of. A wrong one is answered with the workspaces you can use and their ids. |
 
 ### duplicate_artifact
 
@@ -126,7 +133,7 @@ Makes a new page with a copy of the current version of a page you can open, like
 | Argument | Required | Meaning |
 | --- | --- | --- |
 | `artifact_id` | yes | Id or link of the page to copy |
-| `workspace` | no | Where the copy goes: `personal` or the id of an organization you are a member of. The connected workspace by default. |
+| `workspace` | no | Where the copy goes: `personal`, or the id or name of an organization you are a member of. Needed when you have more than one workspace, as for `publish_artifact`; an agent connected to one workspace copies there by default. |
 | `title` | no | Title of the copy, 1 to 200 characters. By default the page's title with " (copy)" after it. |
 
 ### tag_artifact
@@ -202,7 +209,7 @@ Shares a page with people by email, as `viewer` or `editor`, with an optional me
 
 ### delete_artifact
 
-Deletes a page, like **Delete** in the app: the link stops working for everyone and every version is deleted. It can't be undone. Only the page's owner can delete it, with an agent connected to the page's workspace; editors and organization admins can't.
+Deletes a page, like **Delete** in the app: the link stops working for everyone and every version is deleted. It can't be undone. Only the page's owner can delete it (an agent connected to one workspace, only pages in it); editors and organization admins can't.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
@@ -327,13 +334,13 @@ or installed once with `npm install -g @the-artifact/cli`, then run as `the-arti
 the-artifact login --server {{APP_URL}}
 ```
 
-opens your browser at the same sign-in and workspace choice as [connecting an agent](/docs/connect-your-agent#choosing-a-workspace). The CLI then shows under **Account settings → Connected agents** as **The Artifact CLI**, and pages it publishes are marked with that name in the [history](/docs/version-history). The server you sign in to becomes the default, so later commands don't need `--server`. With no `--server`, no `THE_ARTIFACT_URL` and no sign-in, the CLI uses the hosted service, https://the-artifact-pi.vercel.app.
+opens your browser at the same sign-in as [connecting an agent](/docs/connect-your-agent#choosing-a-workspace), and the CLI can then publish to every workspace you are in. The CLI then shows under **Account settings → Connected agents** as **The Artifact CLI**, and pages it publishes are marked with that name in the [history](/docs/version-history). The server you sign in to becomes the default, so later commands don't need `--server`. With no `--server`, no `THE_ARTIFACT_URL` and no sign-in, the CLI uses the hosted service, https://the-artifact-pi.vercel.app.
 
 | Command | What it does |
 | --- | --- |
 | `the-artifact login` | Signs in with the browser. `--no-browser` prints the link instead of opening it. |
 | `the-artifact login --with-token < token.txt` | Saves an [access token](/docs/connect-your-agent#publishing-from-ci) read from standard input instead, for a machine with no browser. |
-| `the-artifact whoami` | Shows the account and workspace the CLI publishes to, and checks the sign-in still works |
+| `the-artifact whoami` | Shows the account and the workspaces the CLI publishes to, and checks the sign-in still works |
 | `the-artifact logout` | Removes the saved sign-in and disconnects it on the server |
 
 Sign-ins are saved per server in `~/.config/the-artifact/credentials.json` (`%APPDATA%\the-artifact` on Windows, `$XDG_CONFIG_HOME/the-artifact` when that is set), readable only by you. Signing in over SSH needs a browser on the same machine; on a server, use `--with-token` or `THE_ARTIFACT_TOKEN`.
@@ -351,8 +358,9 @@ publishes `dist/index.html` as the page and every other file in the folder next 
 | `--title <title>` | The page's title. By default the HTML's `<title>`, or the folder's name. |
 | `--id <page>` | Publish a new version of this page, by its id or link. Empty, it publishes a new page. |
 | `--entry <path>` | The HTML file in the folder that is the page, instead of `index.html` |
+| `--workspace <name>` | Where a new page goes: `personal`, or an organization's name or id. Needed when you have more than one workspace; a new version stays in its page's workspace. |
 | `--visibility <who>` | `restricted`, `organization` or `link` |
-| `--folder <name>` | File the page into this [folder](#folders); `""` takes it out |
+| `--folder <name>` | File the page into this [folder](#folders) of its workspace; `""` takes it out |
 | `--ignore <glob>` | Leave out matching files, like `'*.map'` or `drafts/`; repeat for more. A pattern without a `/` matches names at any depth. |
 | `--only <path>` | Send only this file, or the files matching this glob, and keep the page's other files as they are; repeat for more. See [Updating some files](#updating-some-files). |
 | `--remove <path>` | Remove this file from the page and keep the others; repeat for more |
@@ -410,7 +418,7 @@ Each version counts toward the server's publish [limit](#limits), so a build tha
 
 | Command | What it does |
 | --- | --- |
-| `the-artifact list` | Lists the pages in the workspace, newest first: id, version, who can open it, folder and title. `--query <words>` searches titles and page text, `--folder <name>` narrows to a folder, `--tag <tag>` to pages with that [tag](#tags), `--limit <n>` (1 to 100) and `--cursor` page through. |
+| `the-artifact list` | Lists the pages in a workspace, newest first: id, version, who can open it, folder and title. `--workspace <name>` picks the workspace, as for `publish`, and is needed when you have more than one. `--query <words>` searches titles and page text, `--folder <name>` narrows to a folder, `--tag <tag>` to pages with that [tag](#tags), `--limit <n>` (1 to 100) and `--cursor` page through. |
 | `the-artifact share <page> --visibility link` | Changes who can open a page: `restricted`, `organization` or `link` |
 | `the-artifact share <page> --expires 2026-12-31 --password <text>` | The link stops working after that day (UTC), and asks for the password. `--expires never` and `--password ""` remove them. |
 | `the-artifact share <page> --new-link` | Resets the public link and prints the new one; public links shared before stop working. The page keeps its id. |
@@ -440,7 +448,7 @@ Every command takes `--json` to print JSON for scripts: `publish` prints the sam
 
 ## Publishing without an agent
 
-CI jobs and scripts publish with a plain HTTP request to `POST {{APP_URL}}/api/publish`, authorized by an [access token](/docs/connect-your-agent#publishing-from-ci) as `Authorization: Bearer art_…`. It takes the same things as `publish_artifact`, publishes to the token's workspace with the same rules, limits and quotas, and answers with the link. The endpoint is stable: scripts and tools can rely on it.
+CI jobs and scripts publish with a plain HTTP request to `POST {{APP_URL}}/api/publish`, authorized by an [access token](/docs/connect-your-agent#publishing-from-ci) as `Authorization: Bearer art_…`. It takes the same things as `publish_artifact`, publishes to the token's workspace with the same rules, limits and quotas, and answers with the link. With a sign-in that reaches every workspace (the CLI's), a new page needs `workspace` when you have more than one; otherwise the answer is a `400` with `field: "workspace"` and the list. The endpoint is stable: scripts and tools can rely on it.
 
 Send either JSON (`Content-Type: application/json`) with the fields of [publish_artifact](#publish_artifact):
 
@@ -459,7 +467,7 @@ or multipart form data, which is easier from a shell because files go up as they
 
 | Part | Meaning |
 | --- | --- |
-| `title`, `artifact_id`, `visibility`, `folder` | Text fields, as in `publish_artifact` |
+| `title`, `artifact_id`, `workspace`, `visibility`, `folder` | Text fields, as in `publish_artifact` |
 | `index.html` | The page itself, as a file or text |
 | Any other name | A file of the page, named by its path: `css/site.css`, `img/logo.png` |
 
@@ -509,10 +517,17 @@ Errors are JSON `{ "error": "…" }` with a message to show as is, sometimes wit
 To check a token before relying on it, `GET {{APP_URL}}/api/whoami` with it as the bearer token answers with whom it acts for and where it publishes, or `401` like above:
 
 ```json
-{ "email": "ana@example.com", "name": "Ana", "workspace": { "id": null, "name": "Personal" }, "client": "GitHub Actions" }
+{
+  "email": "ana@example.com",
+  "name": "Ana",
+  "workspace": { "id": null, "name": "Personal" },
+  "workspaces": [{ "id": null, "name": "Personal" }],
+  "all_workspaces": false,
+  "client": "GitHub Actions"
+}
 ```
 
-`workspace.id` is the organization's id, or `null` for a personal workspace, and `client` is the token's name (or the agent's, for an agent's sign-in).
+`workspaces` lists where it can publish: each organization by its id, and `null` for the personal workspace. `all_workspaces` is `true` for a sign-in that reaches every workspace of the person (the CLI's, or an agent's), which names one per request; for those, `workspace` is `{ "id": null, "name": "all your workspaces" }`. For an access token, `workspace` is its one workspace. `client` is the token's name (or the agent's, for an agent's sign-in).
 
 ## Limits
 

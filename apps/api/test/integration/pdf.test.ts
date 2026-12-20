@@ -60,7 +60,16 @@ describe('who can download a PDF', () => {
     const viewer = await createUser({ email: 'viewer@example.com' })
     const stranger = await createUser()
     const page = await createPage(owner, { title: 'Report' })
-    await publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: 'Report', html: '<h1>Two</h1>', slug: page.slug })
+    await publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: 'Report',
+      html: '<h1>Two</h1>',
+      slug: page.slug,
+    })
     await db.insert(schema.artifactShares).values({ artifactId: page.id, email: viewer.email, role: 'viewer' })
 
     for (const res of [
@@ -165,7 +174,16 @@ describe.skipIf(!hasChrome)('printing in headless Chrome', { timeout: 60_000 }, 
   }
 
   async function publishSite(owner: TestUser, html: string, opts: { title?: string; slug?: string } = {}) {
-    return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 't', title: opts.title ?? 'Site', html, slug: opts.slug })
+    return publish({
+      userId: owner.id,
+      email: owner.email,
+      scope: { organizationId: null },
+      organizationId: null,
+      clientName: 't',
+      title: opts.title ?? 'Site',
+      html,
+      slug: opts.slug,
+    })
   }
 
   it('prints the page on A4 by default, named after the page and version', async () => {

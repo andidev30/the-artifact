@@ -223,6 +223,8 @@ export const oauthGrants = pgTable('oauth_grants', {
   state: text('state'),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
   organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+  // Approved for every workspace the person is in; organization_id is then null
+  allWorkspaces: boolean('all_workspaces').notNull().default(false),
   code: text('code').unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -230,7 +232,9 @@ export const oauthGrants = pgTable('oauth_grants', {
 
 export const tokenKindEnum = pgEnum('token_kind', ['access', 'refresh'])
 
-// Tokens are stored hashed. organization_id null means the personal workspace.
+// Tokens are stored hashed. all_workspaces: the connection acts in every workspace the person is in,
+// picked per call. Otherwise it acts in one, and organization_id null means the personal workspace
+// (connections made before agents could choose a workspace per call).
 export const oauthTokens = pgTable(
   'oauth_tokens',
   {
@@ -243,6 +247,7 @@ export const oauthTokens = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    allWorkspaces: boolean('all_workspaces').notNull().default(false),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     // Set when a refresh token is exchanged. The row is kept until it expires, so presenting it

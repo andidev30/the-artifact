@@ -32,7 +32,7 @@
     "@xmldom/xmldom": "0.8.15",
     "axe-core": "^4.14.1",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.9",
+    "hono": "^4.13.27",
     "nodemailer": "^10.6.6",
     "openid-client": "6.9.1",
     "playwright-core": "1.66.0",

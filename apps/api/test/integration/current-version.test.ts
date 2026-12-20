@@ -6,7 +6,16 @@ import { call, createPage, createUser, type TestUser } from './helpers.js'
 
 // GET /api/artifacts/:slug/current, which an open page asks every few seconds to show new versions
 async function republish(owner: TestUser, slug: string, html = '<!doctype html><h1>Again</h1>') {
-  return publish({ userId: owner.id, email: owner.email, organizationId: null, clientName: 'test-client', title: 'Test page', html, slug })
+  return publish({
+    userId: owner.id,
+    email: owner.email,
+    scope: { organizationId: null },
+    organizationId: null,
+    clientName: 'test-client',
+    title: 'Test page',
+    html,
+    slug,
+  })
 }
 
 describe('the current version of a page', () => {

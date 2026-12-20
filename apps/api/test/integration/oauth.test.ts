@@ -5,8 +5,10 @@ import {
   addMember,
   approve,
   call,
+  callTool,
   connectAgent,
   createOrg,
+  createPage,
   createUser,
   mcpRequest,
   pkcePair,
@@ -114,7 +116,7 @@ describe('authorization', () => {
 
   it('the consent request needs a session and describes the client', async () => {
     const user = await createUser()
-    const org = await createOrg(user, 'Acme', 'acme')
+    await createOrg(user, 'Acme', 'acme')
     const client = await registerClient('Claude Code')
     const id = await startAuthorize(client.client_id, pkcePair().challenge)
 
@@ -123,22 +125,20 @@ describe('authorization', () => {
     expect(await res.json()).toEqual({
       clientName: 'Claude Code',
       redirectHost: '127.0.0.1:43123',
-      workspaces: [
-        { id: org.id, name: 'Acme', blocked: false },
-        { id: null, name: 'Personal', blocked: false },
-      ],
     })
     expect((await call('/api/oauth/requests/unknown', { cookie: user.cookie })).status).toBe(404)
   })
 
-  it('refuses an organization the person is not in', async () => {
+  it('approves every workspace of the person, whatever workspace an older page sends', async () => {
     const user = await createUser()
     const other = await createUser()
     const org = await createOrg(other, 'Other', 'other')
     const client = await registerClient()
     const id = await startAuthorize(client.client_id, pkcePair().challenge)
     const res = await call(`/api/oauth/requests/${id}/approve`, { cookie: user.cookie, json: { organizationId: org.id } })
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(200)
+    const [grant] = await db.select().from(schema.oauthGrants).where(eq(schema.oauthGrants.id, id))
+    expect(grant).toMatchObject({ userId: user.id, organizationId: null, allWorkspaces: true })
   })
 
   it('deny sends access_denied back and closes the request', async () => {
@@ -164,7 +164,7 @@ describe('full MCP OAuth flow', () => {
     const requestId = await startAuthorize(client.client_id, challenge, { state: 'state-123' })
 
     // Consent in the web app
-    const { code, state, redirect } = await approve(user, requestId, org.id)
+    const { code, state, redirect } = await approve(user, requestId)
     expect(redirect.origin + redirect.pathname).toBe(REDIRECT_URI)
     expect(state).toBe('state-123')
     // A request can be approved only once
@@ -182,12 +182,14 @@ describe('full MCP OAuth flow', () => {
     expect(reuse.status).toBe(400)
     expect((await reuse.json()).error).toBe('invalid_grant')
 
-    // The access token works on /mcp and acts for the chosen organization
+    // The access token works on /mcp and acts in every workspace of the person, named per call
     expect((await mcpRequest(tokens.access_token, 'tools/list')).status).toBe(200)
     const me = await (await call('/api/me', { cookie: user.cookie })).json()
     expect(me.agentConnected).toBe(true)
     const [stored] = await db.select().from(schema.oauthTokens).limit(1)
-    expect(stored.organizationId).toBe(org.id)
+    expect(stored).toMatchObject({ organizationId: null, allWorkspaces: true })
+    const listed = await callTool(tokens.access_token, 'list_workspaces', {})
+    expect(listed.text).toContain(`${org.id} (Acme, owner)`)
 
     // Refresh rotates
     const refreshed = await token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: client.client_id })
@@ -196,6 +198,7 @@ describe('full MCP OAuth flow', () => {
     expect(next.refresh_token).not.toBe(tokens.refresh_token)
     expect(next.access_token).not.toBe(tokens.access_token)
     expect((await mcpRequest(next.access_token, 'tools/list')).status).toBe(200)
+    expect(await db.select().from(schema.oauthTokens).where(eq(schema.oauthTokens.allWorkspaces, false))).toHaveLength(0)
 
     // The new one works in turn
     const again = await token({ grant_type: 'refresh_token', refresh_token: next.refresh_token })
@@ -326,7 +329,9 @@ describe('organization membership', () => {
     await addMember(org.id, member, 'member')
     const client = await registerClient()
     const { verifier, challenge } = pkcePair()
-    const { code } = await approve(member, await startAuthorize(client.client_id, challenge), org.id)
+    const { code } = await approve(member, await startAuthorize(client.client_id, challenge))
+    // Approved for one organization before connections reached every workspace
+    await db.update(schema.oauthGrants).set({ organizationId: org.id, allWorkspaces: false }).where(eq(schema.oauthGrants.userId, member.id))
     await db.delete(schema.memberships).where(eq(schema.memberships.userId, member.id))
 
     const res = await token({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, redirect_uri: REDIRECT_URI })
@@ -341,9 +346,28 @@ describe('organization membership', () => {
     const org = await createOrg(owner)
     await addMember(org.id, member, 'member')
     const client = await registerClient()
-    await approve(member, await startAuthorize(client.client_id, pkcePair().challenge), org.id)
+    await approve(member, await startAuthorize(client.client_id, pkcePair().challenge))
+    await db.update(schema.oauthGrants).set({ organizationId: org.id, allWorkspaces: false }).where(eq(schema.oauthGrants.userId, member.id))
     expect((await call(`/api/organizations/${org.id}/members/${member.id}`, { method: 'DELETE', cookie: owner.cookie })).status).toBe(200)
     expect(await db.select().from(schema.oauthGrants).where(eq(schema.oauthGrants.userId, member.id))).toHaveLength(0)
+  })
+
+  it('a connection to every workspace outlives leaving an organization, without reaching it', async () => {
+    const owner = await createUser()
+    const member = await createUser()
+    const org = await createOrg(owner, 'Acme', 'acme')
+    await addMember(org.id, member, 'member')
+    const page = await createPage(owner, { organizationId: org.id, visibility: 'organization' })
+    const tokens = await connectAgent(member)
+    expect((await callTool(tokens.access_token, 'get_artifact', { artifact_id: page.slug })).isError).toBe(false)
+
+    expect((await call(`/api/organizations/${org.id}/members/${member.id}`, { method: 'DELETE', cookie: owner.cookie })).status).toBe(200)
+    expect((await mcpRequest(tokens.access_token, 'tools/list')).status).toBe(200)
+    expect((await callTool(tokens.access_token, 'get_artifact', { artifact_id: page.slug })).isError).toBe(true)
+    const refused = await callTool(tokens.access_token, 'publish_artifact', { title: 'X', html: '<p>x</p>', workspace: org.id })
+    expect(refused.isError).toBe(true)
+    // Personal is now the only workspace, so it needs no naming
+    expect((await callTool(tokens.access_token, 'publish_artifact', { title: 'X', html: '<p>x</p>' })).isError).toBe(false)
   })
 
   it('agent tokens for an organization are checked against membership on every request', async () => {

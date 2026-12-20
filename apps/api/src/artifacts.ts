@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isBlocked } from './auth/factors.js'
 import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import { track } from './analytics.js'
 import { audit } from './audit.js'
@@ -60,7 +61,7 @@ export function parseArtifactRef(ref: string): string {
 // count as not being a member, in the web app, for agents and for content links (src/auth/factors.ts).
 // Nor are they one outside the workspace a token acts in (inScope).
 async function roleIn(viewer: Viewer, organizationId: string) {
-  if (viewer.blockedOrgs?.includes(organizationId) || !inScope(viewer, organizationId)) return null
+  if (isBlocked(viewer.blockedOrgs, organizationId) || !inScope(viewer, organizationId)) return null
   const userId = viewer.id
   const [m] = await db
     .select({ role: schema.memberships.role })
@@ -251,13 +252,17 @@ type PublishTarget = {
   email: string
   // As on Viewer
   blockedOrgs?: readonly string[]
-  organizationId: string | null
+  // The one workspace the token acts in, or null for a connection to every workspace (McpAuth.workspace)
+  scope: { organizationId: string | null } | null
+  // The workspace a new page goes to (null: personal), chosen by chooseWorkspace in workspaces.ts.
+  // For an existing page, left out or the page's own.
+  organizationId?: string | null
   clientName: string
   // Left out, an existing page keeps its title
   title?: string
   slug?: string
   visibility?: Visibility
-  // Name of a folder of the connected workspace to file the page into, created when missing; '' for no folder.
+  // Name of a folder of the page's workspace to file the page into, created when missing; '' for no folder.
   // Left out, a new page goes in no folder and an existing one stays where it is.
   folder?: string
   // For an existing page: publish only if this is still its current version
@@ -429,8 +434,8 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
 
   if (input.slug) {
     const existing = await findBySlug(input.slug)
-    // Publishing comes from agents and tokens only, which act in the workspace they are for
-    const viewer = { id: input.userId, email: input.email, blockedOrgs: input.blockedOrgs, workspace: { organizationId: input.organizationId } }
+    // Publishing comes from agents and tokens only, which act in the workspaces they are for
+    const viewer = { id: input.userId, email: input.email, blockedOrgs: input.blockedOrgs, workspace: input.scope ?? undefined }
     if (!existing || !(await canEdit(existing, viewer))) {
       throw new PublishError(
         typeof content === 'function'
@@ -438,13 +443,17 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
           : `No page you can edit has the id "${input.slug}". Publish without artifact_id to create a new page.`,
       )
     }
+    // A version is published where the page is; moving it is move_artifact's
+    if (input.organizationId !== undefined && input.organizationId !== existing.organizationId) {
+      throw new PublishError('This page is in another workspace. Leave workspace out to publish a new version, or move the page first.')
+    }
     if (input.visibility === 'organization' && !existing.organizationId) {
       throw new PublishError('This page is in a personal workspace. Use private (restricted) or link.')
     }
     const ws = { userId: existing.ownerId, organizationId: existing.organizationId }
-    // Folder names are looked up in the connected workspace, so a page from elsewhere (shared with
-    // this person) can't be filed from here
-    if (folder !== undefined && (existing.organizationId !== input.organizationId || !(await belongsTo(viewer, ws)))) {
+    // Folders belong to the page's workspace, so a page from elsewhere (shared with this person, or
+    // outside the token's one workspace) can't be filed from here
+    if (folder !== undefined && (!inScope(viewer, existing.organizationId) || !(await belongsTo(viewer, ws)))) {
       throw new PublishError("This page belongs to another workspace, so it can't be filed into a folder from here. Publish again without folder.")
     }
     const { updated, versionId, built } = await db.transaction(async (tx) => {
@@ -486,12 +495,20 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
   }
 
   if (typeof content === 'function') throw new PublishError('Say which page to update with artifact_id.')
-  const visibility = input.visibility ?? (input.organizationId ? 'organization' : 'private')
-  if (visibility === 'organization' && !input.organizationId) {
+  // Callers choose the workspace of a new page; a slip here would publish to Personal unasked
+  if (input.organizationId === undefined) throw new Error('publish: a new page needs organizationId')
+  const organizationId = input.organizationId
+  const visibility = input.visibility ?? (organizationId ? 'organization' : 'private')
+  if (visibility === 'organization' && !organizationId) {
     throw new PublishError('Organization visibility needs an organization workspace. Use private (restricted) or link.')
   }
+  // chooseWorkspace already checked; checked again here so no caller can publish where the person can't
+  const ws = { userId: input.userId, organizationId }
+  const publisher = { id: input.userId, email: input.email, blockedOrgs: input.blockedOrgs, workspace: input.scope ?? undefined }
+  if (!inScope(publisher, organizationId) || !(await belongsTo(publisher, ws))) {
+    throw new PublishError("You can't publish to that workspace.")
+  }
   const { created, versionId } = await db.transaction(async (tx) => {
-    const ws = { userId: input.userId, organizationId: input.organizationId }
     await checkQuota(tx, ws, { page: true, bytes: contentSize(content) })
     const [created] = await tx
       .insert(schema.artifacts)
@@ -499,7 +516,7 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
         slug: newSlug(),
         title: title ?? 'Untitled page',
         ownerId: input.userId,
-        organizationId: input.organizationId,
+        organizationId,
         visibility,
         publishedWith: input.clientName,
         folderId: await folderId(tx, ws, folder ?? null, input.userId),
@@ -814,7 +831,7 @@ export async function editableIds(viewer: Viewer, artifacts: Artifact[]): Promis
   for (const s of shares) ids.add(s.artifactId)
 
   const orgIds = [
-    ...new Set(rest.map((a) => a.organizationId).filter((id): id is string => id !== null && !viewer.blockedOrgs?.includes(id) && inScope(viewer, id))),
+    ...new Set(rest.map((a) => a.organizationId).filter((id): id is string => id !== null && !isBlocked(viewer.blockedOrgs, id) && inScope(viewer, id))),
   ]
   if (orgIds.length) {
     const roles = await db
