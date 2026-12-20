@@ -258,6 +258,8 @@ type PublishTarget = {
   // For an existing page, left out or the page's own.
   organizationId?: string | null
   clientName: string
+  // Link to the conversation behind this publish, already checked by sourceFromMeta in mcp.ts; stored on the version only
+  sourceUrl?: string | null
   // Left out, an existing page keeps its title
   title?: string
   slug?: string
@@ -468,7 +470,11 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
       const built = typeof content === 'function' ? await content(tx, locked) : content
       await checkQuota(tx, { userId: locked.ownerId, organizationId: locked.organizationId }, { page: false, bytes: contentSize(built) })
       const version = locked.currentVersion + 1
-      const versionId = await insertVersion(tx, { artifactId: existing.id, version, publishedWith: input.clientName, publishedBy: input.userId }, built)
+      const versionId = await insertVersion(
+        tx,
+        { artifactId: existing.id, version, publishedWith: input.clientName, publishedBy: input.userId, sourceUrl: input.sourceUrl ?? null },
+        built,
+      )
       const filed = folder === undefined ? {} : { folderId: await folderId(tx, ws, folder, input.userId) }
       const [updated] = await tx
         .update(schema.artifacts)
@@ -522,7 +528,11 @@ async function publishContent(input: PublishTarget, content: Content | ((tx: Tx,
         folderId: await folderId(tx, ws, folder ?? null, input.userId),
       })
       .returning()
-    const versionId = await insertVersion(tx, { artifactId: created.id, version: 1, publishedWith: input.clientName, publishedBy: input.userId }, content)
+    const versionId = await insertVersion(
+      tx,
+      { artifactId: created.id, version: 1, publishedWith: input.clientName, publishedBy: input.userId, sourceUrl: input.sourceUrl ?? null },
+      content,
+    )
     if (indexedWith(content)) await writeWords(tx, created.id, versionId, content.text)
     return { created, versionId }
   })
@@ -859,6 +869,7 @@ export async function listVersions(artifact: Artifact) {
       version: schema.artifactVersions.version,
       createdAt: schema.artifactVersions.createdAt,
       publishedWith: schema.artifactVersions.publishedWith,
+      sourceUrl: schema.artifactVersions.sourceUrl,
       restoredFrom: schema.artifactVersions.restoredFrom,
       publishedByName: schema.users.name,
       publishedByEmail: schema.users.email,

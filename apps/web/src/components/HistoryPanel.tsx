@@ -14,6 +14,17 @@ function source(v: ArtifactVersion): string {
   return parts.filter(Boolean).join(' ')
 }
 
+// The server only stores http(s) links; checked again so nothing else ever becomes an href
+function conversationLink(v: ArtifactVersion): string | null {
+  if (!v.sourceUrl) return null
+  try {
+    const url = new URL(v.sourceUrl)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 type Props = {
   slug: string
   currentVersion: number
@@ -95,33 +106,42 @@ export function HistoryPanel({ slug, currentVersion, selected, onSelect, onClose
       )}
       {versions && (
         <ol className="history-list">
-          {versions.map((v) => (
-            <li key={v.version} className="history-row">
-              <button type="button" className="history-item" aria-current={v.version === selected ? 'true' : undefined} onClick={() => pick(v)}>
-                <span className="history-item-top">
-                  <strong>Version {v.version}</strong>
-                  {v.current && <span className="history-current">Current</span>}
-                </span>
-                <time dateTime={v.createdAt} title={exactTime.format(new Date(v.createdAt))}>
-                  {exactTime.format(new Date(v.createdAt))}, {timeAgo(v.createdAt)}
-                </time>
-                <span className="history-source">{source(v)}</span>
-              </button>
-              {versions.length > 1 && (
-                <label className="history-pick">
-                  <input
-                    type="checkbox"
-                    checked={picked.includes(v.version)}
-                    disabled={picked.length >= 2 && !picked.includes(v.version)}
-                    onChange={(e) => togglePick(v.version, e.target.checked)}
-                  />
-                  <span>
-                    Compare<span className="visually-hidden"> version {v.version}</span>
+          {versions.map((v) => {
+            const conversation = conversationLink(v)
+            return (
+              <li key={v.version} className={conversation ? 'history-row history-row-linked' : 'history-row'}>
+                <button type="button" className="history-item" aria-current={v.version === selected ? 'true' : undefined} onClick={() => pick(v)}>
+                  <span className="history-item-top">
+                    <strong>Version {v.version}</strong>
+                    {v.current && <span className="history-current">Current</span>}
                   </span>
-                </label>
-              )}
-            </li>
-          ))}
+                  <time dateTime={v.createdAt} title={exactTime.format(new Date(v.createdAt))}>
+                    {exactTime.format(new Date(v.createdAt))}, {timeAgo(v.createdAt)}
+                  </time>
+                  <span className="history-source">{source(v)}</span>
+                </button>
+                {conversation && (
+                  // A sibling of the button, not inside it, so it is a link of its own for the keyboard
+                  <a className="history-conversation" href={conversation} target="_blank" rel="noopener noreferrer nofollow">
+                    Open the conversation<span className="visually-hidden"> for version {v.version} (opens in a new tab)</span>
+                  </a>
+                )}
+                {versions.length > 1 && (
+                  <label className="history-pick">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(v.version)}
+                      disabled={picked.length >= 2 && !picked.includes(v.version)}
+                      onChange={(e) => togglePick(v.version, e.target.checked)}
+                    />
+                    <span>
+                      Compare<span className="visually-hidden"> version {v.version}</span>
+                    </span>
+                  </label>
+                )}
+              </li>
+            )
+          })}
         </ol>
       )}
       <p className="history-note">Restoring publishes the old version again as a new one, so no version is ever lost.</p>

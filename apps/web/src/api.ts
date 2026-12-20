@@ -722,6 +722,8 @@ export type ArtifactVersion = {
   version: number
   createdAt: string
   publishedWith: string | null
+  // Link to the conversation that made this version, when the agent's client sent one
+  sourceUrl: string | null
   publishedBy: string | null
   restoredFrom: number | null
   current: boolean

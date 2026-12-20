@@ -104,10 +104,11 @@ type PublishArgs = {
   files?: { path: string; content: string; encoding?: 'utf8' | 'base64' }[]
 }
 
-export async function publishViaMcp(request: APIRequestContext, token: string, args: PublishArgs) {
+// meta is the request's _meta, as an MCP client sends it (a link to its conversation, for example)
+export async function publishViaMcp(request: APIRequestContext, token: string, args: PublishArgs, meta?: Record<string, unknown>) {
   const res = await request.post('/mcp', {
     headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
-    data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'publish_artifact', arguments: args } },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'publish_artifact', arguments: args, ...(meta ? { _meta: meta } : {}) } },
   })
   expect(res.status()).toBe(200)
   const text = (await res.json()).result.content[0].text as string
