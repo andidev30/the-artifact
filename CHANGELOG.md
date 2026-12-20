@@ -2,6 +2,23 @@
 
 Every release of The Artifact, newest first. Entries are generated from the commit messages when a release is made; what you have to do when you upgrade is in [Upgrading](docs/upgrading.md), and the versioning policy is there too.
 
+## [1.3.0](https://github.com/andidev30/the-artifact/compare/v1.2.0...v1.3.0) (2026-12-20)
+
+
+### Features
+
+* agents publish to any workspace, chosen per call ([#211](https://github.com/andidev30/the-artifact/issues/211)) ([9d4e115](https://github.com/andidev30/the-artifact/commit/9d4e11542c6b4c5efaeed7f2681c2da7ed8b7a08))
+* make and change pages with AI, on each workspace's own model ([#215](https://github.com/andidev30/the-artifact/issues/215)) ([188e941](https://github.com/andidev30/the-artifact/commit/188e9415d723f1344ccf36b95c8363557502eb9c))
+* record a client-supplied conversation link on each version ([#187](https://github.com/andidev30/the-artifact/issues/187)) ([#219](https://github.com/andidev30/the-artifact/issues/219)) ([c101aef](https://github.com/andidev30/the-artifact/commit/c101aef5a7c252c2681bd3394ba0ba39f27deb85))
+* show published pages inline in MCP Apps clients ([#218](https://github.com/andidev30/the-artifact/issues/218)) ([e3df330](https://github.com/andidev30/the-artifact/commit/e3df33031edbc5e4751ed49ec33786980365f9d4)), closes [#186](https://github.com/andidev30/the-artifact/issues/186)
+
+
+### Bug fixes
+
+* **api:** inspect screenshots keep their full height on small screens ([#214](https://github.com/andidev30/the-artifact/issues/214)) ([d9d21bb](https://github.com/andidev30/the-artifact/commit/d9d21bb90c5b0fb93a1d75d0f8433f9bf49c15b9))
+* **api:** parse SAML metadata with xmldom 0.9 ([#216](https://github.com/andidev30/the-artifact/issues/216)) ([30770c8](https://github.com/andidev30/the-artifact/commit/30770c8d49b7b52d232b49aef1ed91b73af08048))
+* **api:** update hono to 4.13.27 ([#217](https://github.com/andidev30/the-artifact/issues/217)) ([a471c98](https://github.com/andidev30/the-artifact/commit/a471c98d6d4b98ccd8780fbfc20d70ee0c07f08d))
+
 ## [1.2.0](https://github.com/andidev30/the-artifact/compare/v1.1.0...v1.2.0) (2026-09-30)
 
 
