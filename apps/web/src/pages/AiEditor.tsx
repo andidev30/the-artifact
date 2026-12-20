@@ -25,6 +25,7 @@ const TOOL_LABEL: Record<string, string> = {
   edit_page: 'Changed the page',
   write_page: 'Wrote the page',
   set_title: 'Named the page',
+  describe_images: 'Read the images',
 }
 
 type Step = { name: string; status: 'started' | 'done' | 'failed'; detail?: string }

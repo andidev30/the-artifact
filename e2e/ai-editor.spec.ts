@@ -62,7 +62,7 @@ test('images are attached for a model that reads them', async ({ page }) => {
   const settings = page.locator('section#ai')
   await settings.getByLabel('Server address').fill(`http://127.0.0.1:${FAKE_LLM_PORT}/v1`)
   await settings.getByLabel('Model', { exact: true }).fill('test-model')
-  await settings.getByLabel(/The model reads images/).check()
+  await settings.getByLabel(/The model reads them/).check()
   await settings.getByRole('button', { name: 'Save' }).click()
   await expect(settings.getByRole('button', { name: 'Remove AI settings' })).toBeVisible()
 
@@ -91,6 +91,30 @@ test('images are attached for a model that reads them', async ({ page }) => {
   const shown = page.getByRole('img', { name: 'Attachment 1', exact: true })
   await expect(shown).toHaveAttribute('src', /\/api\/ai\/sessions\/[0-9a-f-]+\/attachments\/[0-9a-f]{64}$/)
   await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+})
+
+test('images are described by another model for one that doesn’t read them', async ({ page }) => {
+  await signUpPersonal(page, uniqueEmail('ai-describe'))
+  await page.goto('/settings#ai')
+  const settings = page.locator('section#ai')
+  await settings.getByLabel('Server address', { exact: true }).fill(`http://127.0.0.1:${FAKE_LLM_PORT}/v1`)
+  await settings.getByLabel('Model', { exact: true }).fill('test-model')
+  await settings.getByLabel(/Another model describes them/).check()
+  await settings.getByLabel('Image model', { exact: true }).fill('seer')
+  await expectAccessible(page, 'AI settings, image model')
+  await settings.getByRole('button', { name: 'Test image model' }).click()
+  await expect(settings.getByText('It works. seer read a test picture.')).toBeVisible()
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByRole('button', { name: 'Remove AI settings' })).toBeVisible()
+
+  await page.goto('/app')
+  await page.getByRole('button', { name: 'Create a page with AI' }).click()
+  await expect(page).toHaveURL(/\/ai\/[0-9a-f-]{36}$/)
+  await page.locator('.ai-composer input[type="file"]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: PNG }])
+  await expect(page.getByRole('img', { name: 'Attachment 1, not sent yet' })).toBeVisible()
+  await page.getByLabel('Message to the AI').fill('Copy this design')
+  await page.getByLabel('Message to the AI').press('Enter')
+  await expect(page.getByText('I wrote the page. I saw 1 image.')).toBeVisible()
 })
 
 test('a comment is passed on to the AI from the comments panel', async ({ page }) => {

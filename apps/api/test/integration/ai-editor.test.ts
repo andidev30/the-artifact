@@ -393,6 +393,70 @@ describe('images', () => {
   })
 })
 
+describe('images described by another model', () => {
+  // The image model describes each picture; the main model answers as scripted
+  function twoModels(describe: (req: FakeRequest) => FakeReply = () => ({ text: 'A bar chart, blue bars.' })) {
+    const main = llm.reply
+    llm.reply = (req) => (req.body.model === 'seer' ? describe(req) : main(req))
+  }
+  const visionRequests = () => llm.requests.filter((r) => r.body.model === 'seer')
+  const mainRequests = () => llm.requests.filter((r) => r.body.model === 'test-model')
+
+  it('are described once, and the main model gets the description instead of the picture', async () => {
+    const me = await createUser()
+    await setUp(me)
+    await call('/api/me/ai', { method: 'PUT', cookie: me.cookie, json: { visionModel: 'seer' } })
+    expect(await (await call('/api/ai/availability?workspace=personal', { cookie: me.cookie })).json()).toMatchObject({ vision: true })
+    const { id } = await newSession(me, { workspace: 'personal' })
+    script([], 'Made it.')
+    twoModels()
+    const res = await send(me, id, 'Copy this', [PNG(1)])
+    expect(res.events.filter((e) => e.event === 'tool').map((e) => e.data.status)).toEqual(['started', 'done'])
+    expect(res.events.at(-1)).toMatchObject({ event: 'done', data: { failed: false } })
+    expect(visionRequests()).toHaveLength(1)
+    expect(JSON.stringify(visionRequests()[0].body.messages)).toContain(`data:image/png;base64,${PNG(1)}`)
+    expect(imagesSent().flat()).toHaveLength(0)
+    expect(JSON.stringify(mainRequests().at(-1)?.body.messages)).toContain('A bar chart, blue bars.')
+
+    // The next message reuses the description
+    await send(me, id, 'Make it bigger')
+    expect(visionRequests()).toHaveLength(1)
+    expect(JSON.stringify(mainRequests().at(-1)?.body.messages)).toContain('A bar chart, blue bars.')
+  })
+
+  it('keep the message when the image model fails, and describe it with the next one', async () => {
+    const me = await createUser()
+    await setUp(me)
+    await call('/api/me/ai', { method: 'PUT', cookie: me.cookie, json: { visionModel: 'seer' } })
+    const { id } = await newSession(me, { workspace: 'personal' })
+    script([], 'Ok.')
+    twoModels(() => ({ status: 404 }))
+    const failed = await send(me, id, 'Copy this', [PNG(1)])
+    expect(failed.events.find((e) => e.event === 'error')?.data.error).toMatch(/image model couldn’t read/)
+    expect(failed.events.at(-1)).toMatchObject({ event: 'done', data: { failed: true } })
+    expect(mainRequests()).toHaveLength(0)
+    expect((await session(me, id)).messages[0].images).toHaveLength(1)
+    expect((await session(me, id)).session.busy).toBe(false)
+
+    script([], 'Ok.')
+    twoModels(() => ({ text: 'A login form.' }))
+    await send(me, id, 'Try again')
+    expect(JSON.stringify(mainRequests().at(-1)?.body.messages)).toContain('A login form.')
+  })
+
+  it('aren’t described when the main model reads them itself', async () => {
+    const me = await createUser()
+    await setUp(me)
+    await call('/api/me/ai', { method: 'PUT', cookie: me.cookie, json: { vision: true, visionModel: 'seer' } })
+    const { id } = await newSession(me, { workspace: 'personal' })
+    script([], 'Ok.')
+    twoModels()
+    await send(me, id, 'Copy this', [PNG(1)])
+    expect(visionRequests()).toHaveLength(0)
+    expect(imagesSent()).toEqual([[`data:image/png;base64,${PNG(1)}`]])
+  })
+})
+
 describe('comments', () => {
   async function comment(user: TestUser, slug: string, json: Record<string, unknown>): Promise<string> {
     const res = await call(`/api/artifacts/${slug}/comments`, { cookie: user.cookie, json })

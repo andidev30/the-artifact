@@ -1068,14 +1068,29 @@ export type AiSettings = {
   hasKey: boolean
   instructions: string
   vision: boolean
+  // Another model that describes images for this one; its server and key are the ones above when null
+  visionModel: string | null
+  visionBaseUrl: string | null
+  hasVisionKey: boolean
   enabled: boolean
   updatedAt: string
 }
 
-// apiKey: a string sets it, null removes it, left out keeps the saved one
-export type AiSettingsInput = { baseUrl?: string; model?: string; apiKey?: string | null; instructions?: string; vision?: boolean; enabled?: boolean }
+// apiKey and visionApiKey: a string sets it, null removes it, left out keeps the saved one
+export type AiSettingsInput = {
+  baseUrl?: string
+  model?: string
+  apiKey?: string | null
+  instructions?: string
+  vision?: boolean
+  enabled?: boolean
+  visionModel?: string | null
+  visionBaseUrl?: string | null
+  visionApiKey?: string | null
+}
 
 export type AiTestResult = { ok: true; tools: boolean } | { ok: false; error: string }
+export type AiVisionTestResult = { ok: true; sees: boolean } | { ok: false; error: string }
 
 const aiPath = (workspace: string) => (workspace === 'personal' ? '/me/ai' : `${orgPath(workspace)}/ai`)
 
@@ -1098,6 +1113,14 @@ export async function deleteAiSettings(workspace: string) {
 export async function testAiSettings(workspace: string, input: AiSettingsInput) {
   try {
     return (await request<{ result: AiTestResult }>(`${aiPath(workspace)}/test`, { method: 'POST', json: input })).result
+  } catch (err) {
+    throw err instanceof ApiError ? new FieldError(err.message, err.field) : err
+  }
+}
+
+export async function testAiVisionModel(workspace: string, input: AiSettingsInput) {
+  try {
+    return (await request<{ result: AiVisionTestResult }>(`${aiPath(workspace)}/test`, { method: 'POST', json: { ...input, target: 'vision' } })).result
   } catch (err) {
     throw err instanceof ApiError ? new FieldError(err.message, err.field) : err
   }

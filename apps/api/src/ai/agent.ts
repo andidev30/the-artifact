@@ -41,6 +41,8 @@ export async function runTurn(opts: {
   tools: DraftTools
   modelName: string
   abortSignal: AbortSignal
+  // Time the request already spent (describing images), taken off the turn's limit
+  elapsedMs?: number
   onEvent: (event: TurnEvent) => Promise<void> | void
 }): Promise<{ messages: ModelMessage[]; failed: boolean }> {
   let failed = false
@@ -51,7 +53,7 @@ export async function runTurn(opts: {
     tools: opts.tools,
     stopWhen: stepCountIs(MAX_STEPS),
     maxRetries: 1,
-    abortSignal: AbortSignal.any([opts.abortSignal, AbortSignal.timeout(TURN_MS)]),
+    abortSignal: AbortSignal.any([opts.abortSignal, AbortSignal.timeout(Math.max(30_000, TURN_MS - (opts.elapsedMs ?? 0)))]),
     onError: () => {
       // Reported from the stream below; without this the SDK logs it to the console
     },

@@ -27,7 +27,7 @@ Every event says when it happened, who did it, what it was about, and the addres
 | Suspended, reactivated | Your identity provider deactivates or reactivates a member's account over [SCIM](/docs/scim) |
 | Changed settings | The organization's name or its two-factor requirement changes |
 | Changed version retention | An owner or admin changes how long older versions are kept ([Version retention](/docs/retention)), with the old and new limits |
-| Changed AI settings | An owner or admin changes the organization's [AI settings](/docs/ai): the server's host (never its full address), the model, whether the API key was changed or removed (never the key), whether the instructions changed, and the switches for images and the editor |
+| Changed AI settings | An owner or admin changes the organization's [AI settings](/docs/ai): the server's host (never its full address), the model, whether the API key was changed or removed (never the key), whether the instructions changed, the switches for images and the editor, and the image model, its server's host and whether its key was changed or removed |
 | Started an export, downloaded an export | An owner asks for an [export of the organization](/docs/exporting-your-data) or downloads it, with whether it holds every version or only the current ones |
 | Connected an agent, disconnected an agent | A member approves an agent, which then reaches every organization they are in (recorded in each one they are in at the time), or it is disconnected: from their account settings, by the agent signing out, or by the server when the agent's refresh token was used twice |
 | Created an access token, revoked an access token | A member makes an access token for the organization, or someone revokes one |

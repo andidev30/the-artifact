@@ -5,6 +5,7 @@ import { ImageError, imageType, type Image, parseImages } from '../ai/attachment
 import { commentText, type QuotedComment, quoteThread } from '../ai/comments.js'
 import { runTurn, systemPrompt, type TurnEvent } from '../ai/agent.js'
 import { draftUrl, serveDraft } from '../ai/drafts.js'
+import { DescribeError, describeImage } from '../ai/describe.js'
 import { languageModel } from '../ai/provider.js'
 import {
   aiSettingsFor,
@@ -17,6 +18,7 @@ import {
   draftHtml,
   draftsOf,
   hasAttachment,
+  describeMissing,
   history,
   type Loaded,
   loadSession,
@@ -38,7 +40,7 @@ import { getBlob } from '../storage.js'
 import { limitRequest } from '../limits.js'
 import { log } from '../log.js'
 import { UUID_RE } from '../validation.js'
-import { openApiKey } from './ai.js'
+import { openApiKey, takesImages, visionModelSettings } from './ai.js'
 
 // The AI editor, under /api/ai: sessions (one conversation and draft per page, or per new page),
 // sending a message (answered as server-sent events while the model works), publishing and
@@ -81,7 +83,7 @@ aiSessions.get('/availability', async (c) => {
     if (ws !== undefined) scope = scopeOf(ws, viewer.id)
   }
   const settings = scope ? await aiSettingsFor(scope) : null
-  return c.json({ available: Boolean(settings), vision: settings?.vision ?? false })
+  return c.json({ available: Boolean(settings), vision: settings ? takesImages(settings) : false })
 })
 
 async function describe(c: Context<AuthEnv>, loaded: Loaded) {
@@ -99,7 +101,7 @@ async function describe(c: Context<AuthEnv>, loaded: Loaded) {
       stale: Boolean(artifact && session.baseVersion !== null && artifact.currentVersion !== session.baseVersion),
       busy: Boolean(session.busyUntil && session.busyUntil > new Date()),
       available: Boolean(settings),
-      vision: settings?.vision ?? false,
+      vision: settings ? takesImages(settings) : false,
       previewUrl: await draftUrl(c.get('user')!.id, session.id),
     },
     messages: await transcript(session.id),
@@ -223,7 +225,7 @@ aiSessions.post('/sessions/:id/messages', async (c) => {
     if (err instanceof ImageError) return c.json({ error: err.message, field: 'images' }, 400)
     throw err
   }
-  if (images.length && !settings.vision)
+  if (images.length && !takesImages(settings))
     return c.json({ error: 'This workspace’s model doesn’t read images. An admin can turn on images in its AI settings.', field: 'images' }, 400)
   // A comment thread of the page to pass on: its id, or a reply's
   let comment: QuotedComment | null = null
@@ -241,10 +243,15 @@ aiSessions.post('/sessions/:id/messages', async (c) => {
   let html: string
   let model: ReturnType<typeof languageModel>
   let prior: ModelMessage[]
+  // The workspace's image model, when another model describes images for this one
+  const vision = await visionModelSettings(settings).catch(async (err) => {
+    await releaseTurn(session.id)
+    throw err
+  })
   try {
     html = await draftHtml(session)
     model = languageModel({ baseUrl: settings.baseUrl, model: settings.model, apiKey: settings.apiKey ? await openApiKey(settings.apiKey) : null })
-    prior = await history(session.id, settings.vision, images.length)
+    prior = vision ? [] : await history(session.id, settings.vision ? 'files' : 'none', images.length)
   } catch (err) {
     await releaseTurn(session.id)
     throw err
@@ -270,7 +277,33 @@ aiSessions.post('/sessions/:id/messages', async (c) => {
       await stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
     }
     try {
+      const started = Date.now()
       await appendUserMessage(session.id, text, images, user.id, comment)
+      let messages = [...prior, userMessage]
+      if (vision) {
+        // Images the main model can't read are described first; the message and its images stay
+        // saved if that fails, and the next message tries the missing ones again
+        const describer = languageModel(vision)
+        let describing = false
+        try {
+          await describeMissing(
+            session.id,
+            (image) => describeImage(describer, vision.model, image, controller.signal),
+            () => {
+              describing = true
+              return send('tool', { type: 'tool', name: 'describe_images', status: 'started' })
+            },
+          )
+          if (describing) await send('tool', { type: 'tool', name: 'describe_images', status: 'done' })
+        } catch (err) {
+          if (!(err instanceof DescribeError)) throw err
+          await send('tool', { type: 'tool', name: 'describe_images', status: 'failed' })
+          await send('error', { type: 'error', error: err.message })
+          await send('done', { failed: true })
+          return
+        }
+        messages = await history(session.id, 'descriptions')
+      }
       const tools = draftTools({
         html: () => html,
         write: async (next) => {
@@ -286,10 +319,11 @@ aiSessions.post('/sessions/:id/messages', async (c) => {
       const turn = await runTurn({
         model,
         system,
-        messages: [...prior, userMessage],
+        messages,
         tools,
         modelName: settings.model,
         abortSignal: controller.signal,
+        elapsedMs: Date.now() - started,
         onEvent: (event: TurnEvent) => send(event.type, event),
       })
       await appendMessages(session.id, turn.messages, null)

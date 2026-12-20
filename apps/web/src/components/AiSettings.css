@@ -18,3 +18,10 @@
 .ai-textarea[aria-invalid='true'] {
   border-color: #b3261e;
 }
+
+.ai-vision {
+  display: grid;
+  gap: 14px;
+  padding-left: 16px;
+  border-left: 1.5px solid var(--line);
+}
