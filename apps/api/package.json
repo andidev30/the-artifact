@@ -23,6 +23,7 @@
     "load:seed": "tsx test/load/seed.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.105",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@hono/node-server": "^2.1.11",
@@ -30,6 +31,7 @@
     "@node-saml/node-saml": "5.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "@xmldom/xmldom": "0.9.12",
+    "ai": "7.1.5",
     "axe-core": "^4.14.1",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.27",

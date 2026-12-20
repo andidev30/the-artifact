@@ -70,6 +70,8 @@ Put your values in a file and pass it with `-f`. `helm show values oci://ghcr.io
 | `encryptionKey` | none | `ENCRYPTION_KEY`, recommended: the output of `openssl rand -base64 32`, which encrypts the keys the server keeps in its database. Or put `ENCRYPTION_KEY` in your `existingSecret`, which keeps it out of your values file. The chart never makes one, and the server needs it to start once set; see [Encryption key](/docs/configuration#encryption-key). |
 | `metrics.token`, `metrics.serviceMonitor.enabled` | off | [Prometheus metrics](#health-checks-and-metrics) |
 | `releaseCheck` | `true` | `false` sets `RELEASE_CHECK=false`: no daily request to GitHub for [new releases](/docs/upgrading#new-releases), for clusters without internet access |
+| `ai.enabled` | `true` | `false` sets `AI_ENABLED=false`: no [AI](/docs/ai) settings or editor |
+| `ai.allowedHosts` | empty | `AI_ALLOWED_HOSTS`: model servers on a private network that workspaces may use, e.g. `ollama.internal:11434` |
 | `rateLimits`, `workspaceQuota.maxPages`, `workspaceQuota.maxVersions`, `workspaceQuota.maxStorage` | the defaults | `RATE_LIMITS` and the [workspace quotas](/docs/configuration#workspace-quotas) |
 | `existingSecret` | none | A Secret of yours whose keys become settings, e.g. `SMTP_PASS` or `GOOGLE_CLIENT_SECRET`. Its keys win over the same settings in values. |
 | `extraEnv` | none | Any other setting from the [configuration reference](/docs/configuration), as `name` and `value` |

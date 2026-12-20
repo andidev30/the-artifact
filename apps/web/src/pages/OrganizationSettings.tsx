@@ -20,6 +20,7 @@ import {
   type Role,
 } from '../api'
 import { AccountHeader } from '../components/AccountHeader'
+import { AiSettingsSection } from '../components/AiSettings'
 import { ExportSection } from '../components/ExportSection'
 import { WebhooksSection } from '../components/Webhooks'
 import '../components/SignInSecurity.css'
@@ -98,6 +99,7 @@ function Page({ initial, org }: { initial: Me; org: Organization }) {
   const current = me.organizations.find((o) => o.id === org.id) ?? org
   // Version retention is an enterprise feature for self-hosted installs (ee/Retention.tsx)
   const retention = useConfig()?.selfHosted === true && current.role !== 'member' && !current.blocked
+  const aiSettings = useConfig()?.ai === true && current.role !== 'member' && !current.blocked
   const refreshMe = () =>
     fetchMe()
       .then((m) => m && setMe(m))
@@ -158,6 +160,7 @@ function Page({ initial, org }: { initial: Me; org: Organization }) {
     { id: 'members', label: 'Members' },
     ...(current.role === 'member' ? [] : [{ id: 'tokens', label: 'Access tokens' }]),
     ...(current.role === 'member' || current.blocked ? [] : [{ id: 'webhooks', label: 'Webhooks' }]),
+    ...(aiSettings ? [{ id: 'ai', label: 'AI' }] : []),
     ...(retention ? [{ id: 'retention', label: 'Version history' }] : []),
     ...(current.role === 'owner' && !current.blocked ? [{ id: 'export', label: 'Export data' }] : []),
     ...(auditOn && current.role !== 'member' ? [{ id: 'audit', label: 'Audit log' }] : []),
@@ -253,6 +256,7 @@ function Page({ initial, org }: { initial: Me; org: Organization }) {
             )}
             {current.role !== 'member' && !current.blocked && <TokensSection org={current} me={me} />}
             {current.role !== 'member' && !current.blocked && <WebhooksSection workspace={current.id} name={current.name} />}
+            {aiSettings && <AiSettingsSection workspace={current.id} name={current.name} />}
             {retention && <RetentionSection orgId={current.id} orgName={current.name} />}
             {current.role === 'owner' && !current.blocked && <ExportSection organization={{ id: current.id, name: current.name }} />}
             {current.role !== 'member' && !current.blocked && selfHosted && (

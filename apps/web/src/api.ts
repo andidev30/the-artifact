@@ -1059,3 +1059,192 @@ export async function testWebhook(workspace: string, id: string) {
 export async function listWebhookDeliveries(workspace: string, id: string) {
   return (await request<{ deliveries: WebhookDelivery[] }>(`${webhookPath(workspace, id)}/deliveries`)).deliveries
 }
+
+export type AiSettings = {
+  baseUrl: string
+  model: string
+  hasKey: boolean
+  instructions: string
+  vision: boolean
+  enabled: boolean
+  updatedAt: string
+}
+
+// apiKey: a string sets it, null removes it, left out keeps the saved one
+export type AiSettingsInput = { baseUrl?: string; model?: string; apiKey?: string | null; instructions?: string; vision?: boolean; enabled?: boolean }
+
+export type AiTestResult = { ok: true; tools: boolean } | { ok: false; error: string }
+
+const aiPath = (workspace: string) => (workspace === 'personal' ? '/me/ai' : `${orgPath(workspace)}/ai`)
+
+export async function getAiSettings(workspace: string) {
+  return (await request<{ settings: AiSettings | null }>(aiPath(workspace))).settings
+}
+
+export async function saveAiSettings(workspace: string, input: AiSettingsInput) {
+  try {
+    return (await request<{ settings: AiSettings }>(aiPath(workspace), { method: 'PUT', json: input })).settings
+  } catch (err) {
+    throw err instanceof ApiError ? new FieldError(err.message, err.field) : err
+  }
+}
+
+export async function deleteAiSettings(workspace: string) {
+  await request<null>(aiPath(workspace), { method: 'DELETE' })
+}
+
+export async function testAiSettings(workspace: string, input: AiSettingsInput) {
+  try {
+    return (await request<{ result: AiTestResult }>(`${aiPath(workspace)}/test`, { method: 'POST', json: input })).result
+  } catch (err) {
+    throw err instanceof ApiError ? new FieldError(err.message, err.field) : err
+  }
+}
+
+export type AiChatItem = {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  author: string | null
+  authorId: string | null
+  // Hashes of attached images (see aiAttachmentUrl), or data: URLs while a message is being sent
+  images: string[]
+  // The comment thread passed on with it, as it was then
+  comment: { id: string; author: string | null; body: string } | null
+  tools: { name: string; detail?: string }[]
+  at: string
+}
+
+export const aiAttachmentUrl = (sessionId: string, image: string) =>
+  image.startsWith('data:') ? image : `/api/ai/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(image)}`
+
+export type AiSession = {
+  id: string
+  page: { slug: string; title: string; url: string; currentVersion: number } | null
+  workspace: string | null
+  baseVersion: number | null
+  draft: { revision: number; title: string | null; empty: boolean; changed: boolean }
+  stale: boolean
+  busy: boolean
+  available: boolean
+  vision: boolean
+  previewUrl: string
+}
+
+export type AiEvent =
+  | { event: 'text'; data: { delta: string } }
+  | { event: 'tool'; data: { name: string; status: 'started' | 'done' | 'failed'; detail?: string } }
+  | { event: 'draft'; data: { revision: number } }
+  | { event: 'title'; data: { title: string } }
+  | { event: 'error'; data: { error: string } }
+  | { event: 'done'; data: { failed?: boolean } }
+
+// ?page=<slug> or ?workspace=personal|<org id>
+export async function aiAvailable(query: { page: string } | { workspace: string }): Promise<boolean> {
+  try {
+    return (await request<{ available: boolean }>(`/ai/availability?${new URLSearchParams(query)}`)).available
+  } catch {
+    return false
+  }
+}
+
+export async function startAiSession(body: { page: string } | { workspace: string }) {
+  return (await request<{ id: string }>('/ai/sessions', { method: 'POST', json: body })).id
+}
+
+export async function getAiSession(id: string): Promise<{ session: AiSession; messages: AiChatItem[] } | null> {
+  try {
+    return await request<{ session: AiSession; messages: AiChatItem[] }>(`/ai/sessions/${encodeURIComponent(id)}`)
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+export async function listAiDrafts(workspace: string) {
+  return (await request<{ drafts: { id: string; title: string | null; updatedAt: string }[] }>(`/ai/sessions?${new URLSearchParams({ workspace })}`)).drafts
+}
+
+export async function publishAiDraft(id: string) {
+  return (
+    await request<{ page: { slug: string; title: string; version: number; url: string } }>(`/ai/sessions/${encodeURIComponent(id)}/publish`, {
+      method: 'POST',
+      json: {},
+    })
+  ).page
+}
+
+export async function discardAiDraft(id: string) {
+  return request<{ session: AiSession; messages: AiChatItem[] }>(`/ai/sessions/${encodeURIComponent(id)}/discard`, { method: 'POST', json: {} })
+}
+
+export async function deleteAiSession(id: string) {
+  await request<null>(`/ai/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+// Sends a message and calls onEvent for each server-sent event until the turn ends
+// A comment thread of the page as the AI editor passes it on (names only, no addresses)
+export type AiQuotedComment = {
+  id: string
+  version: number
+  author: string | null
+  body: string
+  replies: { author: string | null; body: string }[]
+  anchor: { selector: string; snippet: string } | null
+}
+
+export async function getAiComment(sessionId: string, commentId: string): Promise<AiQuotedComment | null> {
+  try {
+    return (await request<{ comment: AiQuotedComment }>(`/ai/sessions/${encodeURIComponent(sessionId)}/comments/${encodeURIComponent(commentId)}`)).comment
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+// images: data: URLs, as scaleImage makes them; comment: a thread of the page to pass on
+export async function sendAiMessage(
+  id: string,
+  message: { text: string; images: string[]; comment: string | null },
+  onEvent: (e: AiEvent) => void,
+  signal?: AbortSignal,
+) {
+  const { text, images, comment } = message
+  const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}/messages`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, ...(images.length ? { images } : {}), ...(comment ? { comment } : {}) }),
+    signal,
+  })
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}))
+    throw new ApiError(data.error ?? 'The message could not be sent. Try again.', res.status, data.code, data.field)
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    let end = buffer.indexOf('\n\n')
+    while (end !== -1) {
+      const block = buffer.slice(0, end)
+      buffer = buffer.slice(end + 2)
+      const event = /^event: ?(.*)$/m.exec(block)?.[1]
+      const data = block
+        .split('\n')
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.replace(/^data: ?/, ''))
+        .join('\n')
+      if (event && data) {
+        try {
+          onEvent({ event, data: JSON.parse(data) } as AiEvent)
+        } catch {
+          // A line the app doesn't understand is skipped
+        }
+      }
+      end = buffer.indexOf('\n\n')
+    }
+  }
+}

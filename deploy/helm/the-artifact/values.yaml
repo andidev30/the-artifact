@@ -39,6 +39,12 @@ selfHosted: true
 # is out. Sends nothing about the install. false makes no request, for clusters without internet.
 releaseCheck: true
 
+# The AI editor (docs/ai.md): each workspace enters its own model server. enabled: false turns it
+# off. allowedHosts: model servers on a private network the settings may use, e.g. ollama.internal:11434
+ai:
+  enabled: true
+  allowedHosts: ''
+
 # How many proxies in front of the app add the visitor's address to X-Forwarded-For: true, false
 # or a number. Empty means true when ingress.enabled (the ingress controller is one proxy) and
 # false otherwise. Rate limits count visitors by that address.

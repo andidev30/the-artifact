@@ -23,6 +23,7 @@ import { CopyCommand } from '../components/CopyCommand'
 import { ExportSection } from '../components/ExportSection'
 import { SecuritySection, SessionsSection, signInAgain } from '../components/SignInSecurity'
 import { WebhooksSection } from '../components/Webhooks'
+import { AiSettingsSection } from '../components/AiSettings'
 import { expiryText, timeAgo } from '../time'
 import { useConfig } from '../useConfig'
 import { useMe } from '../useMe'
@@ -80,6 +81,7 @@ function SettingsPage({ initial }: { initial: Me }) {
     { id: 'tokens', label: 'Access tokens' },
     { id: 'export', label: 'Export your data' },
     { id: 'webhooks', label: 'Webhooks' },
+    ...(config?.ai ? [{ id: 'ai', label: 'AI' }] : []),
     { id: 'delete', label: 'Delete account' },
   ]
 
@@ -124,6 +126,7 @@ function SettingsPage({ initial }: { initial: Me }) {
             <TokensSection me={me} defaultWorkspace={org?.id ?? null} />
             <ExportSection organization={null} />
             <WebhooksSection workspace="personal" name="your personal workspace" />
+            {config?.ai && <AiSettingsSection workspace="personal" name="your personal workspace" />}
             <DeleteSection me={me} />
           </div>
         </div>

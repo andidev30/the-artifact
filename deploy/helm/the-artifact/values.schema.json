@@ -47,6 +47,20 @@
       "type": "boolean",
       "description": "Ask GitHub once a day for the newest release and tell admins about it"
     },
+    "ai": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "AI_ENABLED: false turns the AI settings and editor off"
+        },
+        "allowedHosts": {
+          "type": "string",
+          "description": "AI_ALLOWED_HOSTS: private model servers workspaces may use, e.g. ollama.internal:11434"
+        }
+      }
+    },
     "trustProxy": {
       "description": "true, false, the number of proxies, or empty for true when the ingress is on",
       "anyOf": [

@@ -29,6 +29,7 @@ export const AUDIT_ACTIONS = [
   'member.reactivated',
   'organization.settings_changed',
   'organization.retention_changed',
+  'organization.ai_settings_changed',
   'organization.export_requested',
   'organization.export_downloaded',
   'agent.connected',

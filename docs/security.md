@@ -77,6 +77,18 @@ Screenshots are served with the same access rules as the page, from `/api/artifa
 - **Nothing private in them.** Messages carry the workspace's name, the page's title and address, the version, the actor's name and a short excerpt of a comment: never page content, email addresses, link keys or passwords. Each is signed with an HMAC-SHA256 secret that is shown once and stored encrypted with a key the server keeps in its database, like single sign-on client secrets.
 - **Managed by admins only.** Only an organization's owners and admins see and change its webhooks, and the [audit log](/docs/audit-log) records it. Changes show only the destination's host, never its full address.
 
+## Requests to model servers
+
+[AI settings](/docs/ai) send requests to the model server a workspace admin enters, so they follow the webhook rules, with these differences:
+
+- **Public addresses only, unless the operator names a host.** Every address a name resolves to must be public, checked as for webhooks, and the server connects to the address it checked. Hosts listed in `AI_ALLOWED_HOSTS` (such as a local Ollama) are the only exception, and only they may use plain `http://`. Redirects are never followed.
+- **The key goes only where it was saved.** API keys are stored encrypted, never sent back to the browser, and sent only to the address they were saved with: changing the address asks for the key again, and **Test** with another address sends no saved key.
+- **Long, but capped.** Models can take a while, so a request waits up to 2 minutes for the first answer and between two pieces of a streamed one, and answers larger than 20 MB are cut off. Errors shown to people say what kind of problem it was (a refused key, an unknown model, an unreachable server), never what the server answered.
+
+The AI editor's drafts are untrusted page content too. The preview loads them as it loads a version: sandboxed under the same content security policy, from `CONTENT_ORIGIN` when it is set, without the app's cookies. Its address carries a token signed for the person and the draft that lasts at most 13 hours, and every request checks again that they can still edit the page. What the model writes reaches a page only when someone chooses **Publish**, as a version under their name.
+
+Images attached to the AI editor are stored only when their first bytes show a PNG, JPEG or WebP file, whatever type the browser claimed, so no SVG or HTML is kept. They are served back from the app's own address only to people who can open that conversation, with their image type, `nosniff` and a `sandbox` content security policy.
+
 ## Requests to identity providers
 
 For [single sign-on](/docs/sso) the server downloads a SAML IdP's metadata and an OpenID Connect provider's settings, keys and tokens, from addresses an instance admin enters:
@@ -223,4 +235,4 @@ With `ENCRYPTION_KEY` set, those rows are stored encrypted with AES-256-GCM unde
 
 ## Self-hosted data
 
-Everything lives in your own Postgres database and object storage: accounts and version history in Postgres, page HTML, files and thumbnails in the bucket. Nothing is sent to us, and the app's own fonts and scripts are served by your server rather than a CDN. The bucket should stay private; pages are only ever served through the app, which checks access and adds the sandbox headers. While rendering thumbnails, the server may fetch scripts and fonts that pages load from the public CDNs listed above; set `THUMBNAIL_CDN_HOSTS=none` to turn that off. [Webhooks](/docs/webhooks) send events to the addresses your workspace admins add, and nowhere else.
+Everything lives in your own Postgres database and object storage: accounts and version history in Postgres, page HTML, files and thumbnails in the bucket. Nothing is sent to us, and the app's own fonts and scripts are served by your server rather than a CDN. The bucket should stay private; pages are only ever served through the app, which checks access and adds the sandbox headers. While rendering thumbnails, the server may fetch scripts and fonts that pages load from the public CDNs listed above; set `THUMBNAIL_CDN_HOSTS=none` to turn that off. [Webhooks](/docs/webhooks) send events to the addresses your workspace admins add, and [AI](/docs/ai) requests go to the model servers they enter, and nowhere else.

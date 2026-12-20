@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { FAKE_LLM_PORT } from './e2e/ports.ts'
 import { HOSTED_DATABASE_URL, SELF_HOSTED_DATABASE_URL, SELF_HOSTED_SETUP_CODE } from './apps/api/test/e2e-db.ts'
 
 // Dedicated ports and databases so e2e runs don't touch a dev setup on 3000/5173.
@@ -65,6 +66,9 @@ function servers(ports: { api: number; web: number }, selfHosted: boolean, datab
         S3_BUCKET: bucket,
         S3_ACCESS_KEY_ID: 'artifact',
         S3_SECRET_ACCESS_KEY: 'artifact-secret',
+        // The stand-in model server below (e2e/fake-llm-server.ts), on an address only this allows
+        AI_ENABLED: 'true',
+        AI_ALLOWED_HOSTS: `127.0.0.1:${FAKE_LLM_PORT}`,
       },
     },
     {
@@ -107,5 +111,13 @@ export default defineConfig({
       use: { ...browser, baseURL: webUrl(SELF_HOSTED) },
     },
   ],
-  webServer: [...servers(HOSTED, false, HOSTED_DATABASE_URL, BUCKET), ...servers(SELF_HOSTED, true, SELF_HOSTED_DATABASE_URL, SELF_HOSTED_BUCKET)],
+  webServer: [
+    {
+      command: `pnpm --filter @the-artifact/api exec tsx ../../e2e/fake-llm-server.ts ${FAKE_LLM_PORT}`,
+      url: `http://127.0.0.1:${FAKE_LLM_PORT}/v1/models`,
+      reuseExistingServer: false,
+    },
+    ...servers(HOSTED, false, HOSTED_DATABASE_URL, BUCKET),
+    ...servers(SELF_HOSTED, true, SELF_HOSTED_DATABASE_URL, SELF_HOSTED_BUCKET),
+  ],
 })
