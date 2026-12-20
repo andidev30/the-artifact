@@ -350,6 +350,9 @@ export const artifactVersions = pgTable(
     htmlSize: integer('html_size').notNull(),
     // MCP client that published this version; null for versions made in the web app
     publishedWith: text('published_with'),
+    // Link to the conversation that made this version, as the MCP client sent it in the tool call's _meta
+    // (sourceFromMeta in src/mcp.ts): http(s) only, shown as a link and never fetched by the server
+    sourceUrl: text('source_url'),
     publishedBy: uuid('published_by').references(() => users.id, { onDelete: 'set null' }),
     // The older version this one copies, when someone restored it
     restoredFrom: integer('restored_from'),

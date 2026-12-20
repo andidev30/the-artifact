@@ -4,7 +4,7 @@ Every publish to the same link adds a new version. Nothing is overwritten.
 
 ## Browsing versions
 
-Open a page and choose **History** (editors and owners). Each version shows when it was published, by whom and with which agent. Pick one to see it in place; a strip at the top says which version you are viewing, with a way back to the latest.
+Open a page and choose **History** (editors and owners). Each version shows when it was published, by whom and with which agent. When the agent's app sent a link to the conversation that made the version, **Open the conversation** opens it in a new tab (see [Links to the conversation](/docs/publishing#links-to-the-conversation)). Pick one to see it in place; a strip at the top says which version you are viewing, with a way back to the latest.
 
 ## Comparing two versions
 

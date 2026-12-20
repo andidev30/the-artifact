@@ -436,6 +436,7 @@ artifacts.get('/:slug/versions', requireUser, async (c) => {
       version: v.version,
       createdAt: v.createdAt,
       publishedWith: v.publishedWith,
+      sourceUrl: v.sourceUrl,
       publishedBy: v.publishedByName ?? v.publishedByEmail ?? null,
       restoredFrom: v.restoredFrom,
       current: v.version === artifact.currentVersion,

@@ -68,7 +68,12 @@ test('open a page from the gallery, share it, and use its history, comments and 
   await signUpPersonal(page, uniqueEmail('kb-viewer'))
   const token = await connectAgent(page)
   const slug = await publishViaMcp(page.request, token, { title: 'Launch plan', html: '<h1>Plan</h1>', visibility: 'link' })
-  await publishViaMcp(page.request, token, { title: 'Launch plan', html: '<h1>Plan, second draft</h1>', artifact_id: slug })
+  await publishViaMcp(
+    page.request,
+    token,
+    { title: 'Launch plan', html: '<h1>Plan, second draft</h1>', artifact_id: slug },
+    { 'io.auxilia/conversation': { thread_id: 't-1', url: 'https://auxilia.example.org/agents/a/chat/t-1' } },
+  )
   await page.goto('/app')
 
   // The gallery's tabs: one tab stop, arrow keys switch
@@ -115,6 +120,12 @@ test('open a page from the gallery, share it, and use its history, comments and 
   await expect(historyButton).toHaveAttribute('aria-expanded', 'true')
   const history = page.getByRole('complementary', { name: 'Version history' })
   await expect(history.getByRole('heading', { name: 'Version history' })).toBeFocused()
+  // The link to the agent's conversation is a tab stop of its own, next to the version it belongs to
+  const conversation = history.getByRole('link', { name: 'Open the conversation for version 2 (opens in a new tab)' })
+  await expect(conversation).toHaveAttribute('href', 'https://auxilia.example.org/agents/a/chat/t-1')
+  await expect(conversation).toHaveAttribute('target', '_blank')
+  await tabTo(page, conversation)
+  await expectFocusRing(conversation)
   const first = history.getByRole('button', { name: /Version 1/ })
   await tabTo(page, first)
   await expectFocusRing(first)

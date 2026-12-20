@@ -168,6 +168,22 @@
   color: var(--ink-soft);
 }
 
+/* Sits in the item's bottom row, under "Published with", as a sibling of the button */
+.history-row-linked .history-item {
+  padding-bottom: 32px;
+}
+
+.history-conversation {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .history-note {
   font-size: 0.8125rem;
   color: var(--ink-soft);

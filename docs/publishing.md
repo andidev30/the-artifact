@@ -304,6 +304,24 @@ Resolves the thread of a comment, or reopens it. For the person who started the 
 | `comment_id` | yes | A `comment_id` from `list_comments`; a reply's id resolves its thread |
 | `resolved` | no | `false` reopens the thread; `true` when left out |
 
+## Links to the conversation
+
+An MCP client can say which conversation a publish comes from, so that someone looking at version 3 in the [history](/docs/version-history) can open the chat where it was asked for. The client puts the link in the tool call's `_meta`, which the model never sees, so it can't be forgotten or mistyped. The Artifact reads it on `publish_artifact`, `update_files` and `publish_upload`, stores it on the new version, and shows it in the history as **Open the conversation**.
+
+Any client can send this key, which The Artifact defines:
+
+```json
+{
+  "_meta": {
+    "io.github.andidev30.the-artifact/source": { "url": "https://chat.example.com/threads/42" }
+  }
+}
+```
+
+It also accepts `io.auxilia/conversation` (`{ "url": "…" }`), which [auxilia](https://github.com/keurcien/auxilia) sends on every tool call. When both are sent, the first key's link is used. Keys follow the MCP convention of a prefix the definer controls, here the project's GitHub namespace in reverse, as the MCP Registry names servers. One documented key means a new client needs no change on the server; other clients' own keys are added only when they already send one.
+
+The link is kept only if it is an `http` or `https` URL of at most 2,048 characters with no user name or password in it. Anything else is dropped and the page is published without a link: a client's link never makes a publish fail. The server never opens the link; the history shows it as a plain link, opened in a new tab. Only editors see the history, and so the link. Each version keeps its own link, or none, and a new version doesn't inherit the last one's. Publishing from the app, `POST /api/publish` and the CLI record no link.
+
 ## Publishing by direct upload
 
 With `publish_artifact`, a page travels inside the MCP call, so it is limited by what the agent and the server can send in one request: the server takes MCP requests up to 4 MB, and hosts like Vercel refuse requests over about 4.5 MB. Agents that can run shell commands or make HTTP requests (Claude Code, Cursor, Codex and other coding agents) can use `prepare_upload` and `publish_upload` instead, and the files go straight to storage:

@@ -388,7 +388,13 @@ test('viewer with its history, views and comments panels, and the share dialog',
   await signUpPersonal(page, uniqueEmail('a11y-viewer'))
   const token = await connectAgent(page)
   const slug = await publishViaMcp(page.request, token, { title: 'Launch plan', html: HTML, visibility: 'link' })
-  await publishViaMcp(page.request, token, { title: 'Launch plan', html: '<h1>Plan, second draft</h1>', artifact_id: slug })
+  // With a link to the agent's conversation, shown in the history
+  await publishViaMcp(
+    page.request,
+    token,
+    { title: 'Launch plan', html: '<h1>Plan, second draft</h1>', artifact_id: slug },
+    { 'io.github.andidev30.the-artifact/source': { url: 'https://chat.example.com/thread/1' } },
+  )
 
   await page.goto(`/a/${slug}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
@@ -397,6 +403,7 @@ test('viewer with its history, views and comments panels, and the share dialog',
   await page.getByRole('button', { name: 'History' }).click()
   const history = page.getByRole('complementary', { name: 'Version history' })
   await expect(history.getByRole('button', { name: /Version 1/ })).toBeVisible()
+  await expect(history.getByRole('link', { name: /Open the conversation/ })).toBeVisible()
   await expectAccessible(page, 'history panel')
   await history.getByRole('button', { name: /Version 1/ }).click()
   await expect(page.getByRole('region', { name: 'Older version' })).toBeVisible()

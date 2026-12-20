@@ -6,6 +6,7 @@ import {
   readRequestBody,
   WebStandardStreamableHTTPServerTransport,
   type AuthInfo,
+  type ServerContext,
 } from '@modelcontextprotocol/server'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -72,6 +73,7 @@ import { hit, rule, waitText, windowText } from './limits.js'
 import { canFile, checkFolderName, ensureFolder, fileInto, FolderError, folderNamed, listFolders, MAX_FOLDER_NAME, workspaceOf } from './folders.js'
 import { ALLOWED_EXTENSIONS, checkPath, ENTRY_PATH, isText, MAX_FILE_BYTES, MAX_FILES, MAX_HTML_BYTES, MAX_TOTAL_BYTES } from './files.js'
 import { MAX_PEOPLE_PER_INVITE, parseEmails, sharePeople, SharingError } from './sharing.js'
+import { sourceFromMeta } from './source.js'
 import { changeTags, checkTag, MAX_TAG_LENGTH, MAX_TAGS, TagError, tagsOf } from './tags.js'
 import { authenticateBearer, RESOURCE_METADATA_URL, type McpAuth } from './oauth/server.js'
 import { directUploads, UPLOAD_TTL_SECONDS } from './storage.js'
@@ -261,11 +263,14 @@ function buildServer(auth: McpAuth) {
   // A limit is reported as the tool's error, which the agent reads and can pass on. An HTTP 429
   // would reach most MCP clients as a failed request, without the message.
   const limited =
-    <A, R>(handler: (args: A) => Promise<R>, publishes = false) =>
-    async (args: A) => {
+    <A, R>(handler: (args: A, ctx: ServerContext) => Promise<R>, publishes = false) =>
+    async (args: A, ctx: ServerContext) => {
       const refused = await overLimit(auth.userId, publishes)
-      return refused ? text(refused, true) : handler(args)
+      return refused ? text(refused, true) : handler(args, ctx)
     }
+
+  // What the publishing tools add to `who`: the conversation link the client sent, if any
+  const from = (ctx: ServerContext) => ({ ...who, sourceUrl: sourceFromMeta(ctx.mcpReq._meta) })
 
   server.registerTool(
     'publish_artifact',
@@ -294,10 +299,10 @@ function buildServer(auth: McpAuth) {
         folder: folderArg,
       }),
     },
-    limited(async ({ title, html, files, artifact_id, workspace, visibility, folder }) => {
+    limited(async ({ title, html, files, artifact_id, workspace, visibility, folder }, ctx) => {
       try {
         const artifact = await publish({
-          ...who,
+          ...from(ctx),
           organizationId: artifact_id ? await namedWorkspace(workspace) : await workspaceFor(workspace),
           title,
           html,
@@ -334,10 +339,10 @@ function buildServer(auth: McpAuth) {
         base_version: baseVersionArg,
       }),
     },
-    limited(async ({ artifact_id, files, remove, base_version }) => {
+    limited(async ({ artifact_id, files, remove, base_version }, ctx) => {
       try {
         const artifact = await updateFiles({
-          ...who,
+          ...from(ctx),
           slug: parseArtifactRef(artifact_id),
           files,
           remove,
@@ -434,12 +439,12 @@ function buildServer(auth: McpAuth) {
           folder: z.string().nullable(),
         }),
       },
-      limited(async ({ title, upload_id, files, artifact_id, workspace, visibility, folder, update, remove, base_version }) => {
+      limited(async ({ title, upload_id, files, artifact_id, workspace, visibility, folder, update, remove, base_version }, ctx) => {
         try {
           if (update) {
             if (!artifact_id) return text('Say which page to update with artifact_id.', true)
             const artifact = await updateUpload({
-              ...who,
+              ...from(ctx),
               organizationId: await namedWorkspace(workspace),
               title,
               uploadId: upload_id,
@@ -462,7 +467,7 @@ function buildServer(auth: McpAuth) {
           if (remove?.length || base_version !== undefined) return text('remove and base_version go with update: true.', true)
           if (!title) return text('Give the page a title.', true)
           const artifact = await publishUpload({
-            ...who,
+            ...from(ctx),
             organizationId: artifact_id ? await namedWorkspace(workspace) : await workspaceFor(workspace),
             title,
             uploadId: upload_id,
