@@ -89,11 +89,7 @@ export function WorkspaceSwitcher({ me }: { me: Me }) {
         onClick={() => setOpen((v) => !v)}
       >
         <span className="switcher-name">{name}</span>
-        {invitations.length > 0 && (
-          <span className="switcher-badge" aria-hidden="true">
-            {invitations.length}
-          </span>
-        )}
+        {invitations.length > 0 && <span className="switcher-badge" aria-hidden="true" data-count={invitations.length} />}
         <svg className="switcher-caret" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>
