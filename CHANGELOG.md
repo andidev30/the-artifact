@@ -2,6 +2,13 @@
 
 Every release of The Artifact, newest first. Entries are generated from the commit messages when a release is made; what you have to do when you upgrade is in [Upgrading](docs/upgrading.md), and the versioning policy is there too.
 
+## [1.4.0](https://github.com/andidev30/the-artifact/compare/v1.3.0...v1.4.0) (2026-12-20)
+
+
+### Features
+
+* describe attached images with a second model for workspaces whose model doesn't read them ([#220](https://github.com/andidev30/the-artifact/issues/220)) ([7876a04](https://github.com/andidev30/the-artifact/commit/7876a041ccab78cc096ecfb982d1990c34494090))
+
 ## [1.3.0](https://github.com/andidev30/the-artifact/compare/v1.2.0...v1.3.0) (2026-12-20)
 
 
