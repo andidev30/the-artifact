@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/andidev30/the-artifact/compare/cli-v0.6.0...cli-v0.7.0) (2026-12-20)
+
+
+### Features
+
+* agents publish to any workspace, chosen per call ([#211](https://github.com/andidev30/the-artifact/issues/211)) ([9d4e115](https://github.com/andidev30/the-artifact/commit/9d4e11542c6b4c5efaeed7f2681c2da7ed8b7a08))
+
 ## [0.6.0](https://github.com/andidev30/the-artifact/compare/cli-v0.5.0...cli-v0.6.0) (2026-09-29)
 
 
