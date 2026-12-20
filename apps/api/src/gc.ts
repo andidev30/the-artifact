@@ -64,7 +64,9 @@ export async function sweepStorage({ graceMs = GRACE_MS, now = Date.now(), deadl
     const rows = await tx.execute<{ hash: string }>(sql`
       select html_sha256 as hash from artifact_versions
       union select sha256 from artifact_files
-      union select sha256 from artifact_thumbnails where sha256 is not null`)
+      union select sha256 from artifact_thumbnails where sha256 is not null
+      union select draft_sha256 from ai_sessions where draft_sha256 is not null
+      union select unnest(attachments) from ai_messages where attachments is not null`)
     const used = new Set([...rows].map((r) => r.hash))
     const unused = candidates.filter((h) => !used.has(h))
     await deleteBlobs(unused)

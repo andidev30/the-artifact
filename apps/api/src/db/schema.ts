@@ -909,6 +909,85 @@ export const webhookDeliveries = pgTable(
   ],
 )
 
+// The model a workspace's AI editor uses (src/ai/): an organization's (organization_id set, set by its
+// owners and admins) or a person's personal workspace (user_id set). Any server that speaks the OpenAI
+// chat completions API. The API key is sealed with a server secret, like a webhook secret, and never
+// sent back; some local servers (Ollama) need none.
+export const aiSettings = pgTable(
+  'ai_settings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    // Ends before /chat/completions, e.g. https://api.openai.com/v1
+    baseUrl: text('base_url').notNull(),
+    model: text('model').notNull(),
+    apiKey: text('api_key'),
+    // Sent with every request: the workspace's brand, tone and rules for pages
+    instructions: text('instructions').notNull().default(''),
+    // The model reads images, so people may attach them
+    vision: boolean('vision').notNull().default(false),
+    // Off keeps the settings but hides the AI editor
+    enabled: boolean('enabled').notNull().default(true),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('ai_settings_one_workspace', sql`(${t.organizationId} is null) <> (${t.userId} is null)`),
+    uniqueIndex('ai_settings_org_idx').on(t.organizationId),
+    uniqueIndex('ai_settings_user_idx').on(t.userId),
+  ],
+)
+
+// A conversation with a workspace's model about one page (src/ai/sessions.ts). For a page that
+// exists, there is one per page and every editor of it shares it; a page that isn't published yet has
+// artifact_id null and belongs to whoever started it, in the workspace it will be published to. The
+// model writes to the draft (a blob, like a version's HTML); a version is made only on Publish.
+export const aiSessions = pgTable(
+  'ai_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    artifactId: uuid('artifact_id').references(() => artifacts.id, { onDelete: 'cascade' }),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    // Who started it; for a page not published yet, the only one who can open it
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // The version the draft started from; publishing fails if the page moved on since. Null for a new page
+    baseVersion: integer('base_version'),
+    // The draft's HTML in storage, and a counter that goes up with every change, for the preview
+    draftSha256: text('draft_sha256'),
+    draftSize: integer('draft_size'),
+    draftTitle: text('draft_title'),
+    draftRevision: integer('draft_revision').notNull().default(0),
+    // While a turn runs, until when; another one waits or is refused, and a crashed one is taken over after it
+    busyUntil: timestamp('busy_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('ai_sessions_artifact_idx').on(t.artifactId), index('ai_sessions_user_idx').on(t.userId, t.updatedAt)],
+)
+
+// The messages of a session as the model sees them (AI SDK model messages: user, assistant, tool),
+// in order. Long tool inputs and outputs (whole pages) are shortened before they are stored.
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => aiSessions.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    content: jsonb('content').$type<unknown>().notNull(),
+    // Who typed it (user messages only)
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    // Hashes of the images attached to it, kept in storage as blobs; the storage sweep reads them here
+    attachments: text('attachments').array(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('ai_messages_session_idx').on(t.sessionId, t.createdAt)],
+)
+
 export type User = typeof users.$inferSelect
 export type Passkey = typeof passkeys.$inferSelect
 export type SignupPolicy = (typeof signupPolicyEnum.enumValues)[number]
@@ -923,3 +1002,6 @@ export type SsoConnection = typeof ssoConnections.$inferSelect
 export type DataExport = typeof dataExports.$inferSelect
 export type Webhook = typeof webhooks.$inferSelect
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect
+export type AiSettings = typeof aiSettings.$inferSelect
+export type AiSession = typeof aiSessions.$inferSelect
+export type AiMessage = typeof aiMessages.$inferSelect

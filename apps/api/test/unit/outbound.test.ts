@@ -17,6 +17,12 @@ beforeAll(async () => {
       return res.end()
     }
     if (req.url === '/big') return res.end('x'.repeat(2048))
+    if (req.url === '/stream') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\n\n')
+      setTimeout(() => res.end('data: two\n\n'), 20)
+      return
+    }
     if (req.url === '/slow') return
     res.writeHead(200, { 'content-type': 'text/plain', 'x-encoding-asked': req.headers['accept-encoding'] ?? '' })
     res.end('hello')
@@ -76,6 +82,30 @@ describe('fetchOutbound', () => {
     await expect(fetchOutbound(closed, anywhere)).rejects.toThrow('The address could not be reached.')
     await expect(fetchOutbound(new URL('http://no-such-host.invalid/'), anywhere)).rejects.toThrow('The address could not be reached.')
     await expect(fetchOutbound(new URL('file:///etc/passwd'), anywhere)).rejects.toThrow('The address could not be reached.')
+  })
+})
+
+describe('fetchOutbound with stream', () => {
+  const opts = { allow: () => true, timeoutMs: 2000, maxBytes: 1024, stream: true }
+
+  it('answers once the headers are in and hands the body over as it arrives', async () => {
+    const res = await fetchOutbound(new URL(`${base}/stream`), opts)
+    expect(res.headers.get('content-type')).toBe('text/event-stream')
+    expect(await res.text()).toBe('data: one\n\ndata: two\n\n')
+  })
+
+  it('errors the body past maxBytes', async () => {
+    const res = await fetchOutbound(new URL(`${base}/big`), opts)
+    await expect(res.text()).rejects.toThrow()
+  })
+
+  it('errors the body when a piece takes longer than the timeout', async () => {
+    const res = await fetchOutbound(new URL(`${base}/stream`), { ...opts, timeoutMs: 5 })
+    await expect(res.text()).rejects.toThrow()
+  })
+
+  it('still refuses addresses that aren’t allowed', async () => {
+    await expect(fetchOutbound(new URL(`${base}/stream`), { ...opts, allow: () => false })).rejects.toThrow(OutboundError)
   })
 })
 

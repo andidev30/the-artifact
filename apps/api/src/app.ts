@@ -49,6 +49,10 @@ import { addedNotices, invitations, members, myInvitations } from './routes/memb
 import { newOrganizationsOpen, onboarding, organizations, setOrganizationPolicy } from './routes/organizations.js'
 import { security, sessions } from './routes/security.js'
 import { settings } from './routes/settings.js'
+import { organizationAi, personalAi } from './routes/ai.js'
+import { aiSessions } from './routes/ai-sessions.js'
+import { serveDraft } from './ai/drafts.js'
+import { MAX_IMAGE_BYTES, MAX_IMAGES } from './ai/attachments.js'
 import { organizationWebhooks, personalWebhooks } from './routes/webhooks.js'
 import { tags } from './routes/tags.js'
 import { mountWeb, strictTransportSecurity } from './web.js'
@@ -78,12 +82,18 @@ const maxBody = (maxSize: number) =>
 const DEFAULT_BODY = maxBody(MB)
 // SAML metadata pasted by an admin, escaped as JSON
 const SSO_SETTINGS_BODY = maxBody(2 * MAX_METADATA_BYTES + MB)
+// A message to the AI editor with its images as base64
+const AI_MESSAGE_BODY = maxBody(Math.ceil((MAX_IMAGES * MAX_IMAGE_BYTES * 4) / 3) + MB)
+const AI_MESSAGE_PATH = /^\/api\/ai\/sessions\/[^/]+\/messages$/
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
 app.use((c, next) => {
   const path = c.req.path
   if (under(path, '/mcp') || under(path, '/api/publish')) return next()
+  if (AI_MESSAGE_PATH.test(path)) return AI_MESSAGE_BODY(c, next)
   return (under(path, '/api/admin/sso') ? SSO_SETTINGS_BODY : DEFAULT_BODY)(c, next)
 })
+// AI editor drafts are page content too, for the preview frame
+contentHost.get('/api/ai/drafts/:id/*', serveDraft)
 // CONTENT_ORIGIN serves page files and nothing else: a page that escaped its sandbox there finds no app
 app.use(async (c, next) => {
   if (onContentHost(c)) return contentHost.fetch(c.req.raw, c.env)
@@ -150,6 +160,8 @@ api.get('/config', async (c) => {
     sso,
     // Pages can be downloaded as PDFs, printed by the Chromium that renders thumbnails (CHROME_PATH)
     pdf: thumbnailsEnabled(),
+    // The AI editor's settings; AI_ENABLED=false hides them
+    ai: env.ai.enabled,
   })
 })
 
@@ -181,12 +193,15 @@ api.route('/organizations/:orgId/audit-log', auditLog)
 api.route('/organizations/:orgId', members)
 api.route('/organizations/:orgId/retention', retention)
 api.route('/organizations/:orgId/webhooks', organizationWebhooks)
+api.route('/organizations/:orgId/ai', organizationAi)
 api.route('/invitations', invitations)
 api.route('/me/invitations', myInvitations)
 api.route('/me/added', addedNotices)
 api.route('/me/security', security)
 api.route('/me/sessions', sessions)
 api.route('/me/webhooks', personalWebhooks)
+api.route('/me/ai', personalAi)
+api.route('/ai', aiSessions)
 api.route('/me', settings)
 api.route('/admin/issued-licenses', issuedLicenses)
 api.route('/admin/analytics', productAnalytics)

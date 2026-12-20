@@ -87,6 +87,10 @@ export type OutboundRequest = {
   // A longer answer fails the request as soon as this much has arrived
   maxBytes: number
   signal?: AbortSignal
+  // Resolve once the headers are in and hand the body over as it arrives (a model's streamed
+  // answer). timeoutMs then also limits the wait between two pieces of the body, and going past
+  // maxBytes or the signal ending errors the body.
+  stream?: boolean
 }
 
 type Resolved = { address: string; family: number }
@@ -139,6 +143,61 @@ export async function fetchOutbound(url: URL, req: OutboundRequest): Promise<Res
       (res) => {
         const status = res.statusCode ?? 0
         if (status < 200 || status > 599) return fail(unreachable())
+        const headers = new Headers()
+        for (const [name, value] of Object.entries(res.headers)) {
+          for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, v)
+        }
+        const empty = status === 204 || status === 205 || status === 304
+        if (req.stream) {
+          let size = 0
+          let controller: ReadableStreamDefaultController<Uint8Array>
+          const body = new ReadableStream<Uint8Array>({
+            start: (c) => {
+              controller = c
+            },
+            pull: () => {
+              res.resume()
+            },
+            cancel: () => {
+              settle()
+              request.destroy()
+            },
+          })
+          const settle = () => {
+            clearTimeout(timer)
+            req.signal?.removeEventListener('abort', onAbort)
+          }
+          const broken = (err: OutboundError) => {
+            settle()
+            request.destroy()
+            try {
+              controller.error(err)
+            } catch {
+              // Already closed or errored
+            }
+          }
+          // From here a timeout or an abort ends the body, not the promise, which is already settled
+          streamFail = broken
+          res.on('data', (chunk: Buffer) => {
+            size += chunk.length
+            if (size > req.maxBytes) return broken(new OutboundError('The answer is too large.'))
+            restartTimer()
+            controller.enqueue(new Uint8Array(chunk))
+            if ((controller.desiredSize ?? 1) <= 0) res.pause()
+          })
+          res.on('error', () => broken(unreachable()))
+          res.on('end', () => {
+            settle()
+            try {
+              controller.close()
+            } catch {
+              // Already errored
+            }
+          })
+          restartTimer()
+          resolve(new Response(empty ? null : body, { status, headers }))
+          return
+        }
         const chunks: Buffer[] = []
         let size = 0
         res.on('data', (chunk: Buffer) => {
@@ -151,19 +210,24 @@ export async function fetchOutbound(url: URL, req: OutboundRequest): Promise<Res
           if (size > req.maxBytes) return
           clearTimeout(timer)
           req.signal?.removeEventListener('abort', onAbort)
-          const headers = new Headers()
-          for (const [name, value] of Object.entries(res.headers)) {
-            for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, v)
-          }
-          const empty = status === 204 || status === 205 || status === 304
           resolve(new Response(empty ? null : Buffer.concat(chunks), { status, headers }))
         })
       },
     )
-    const timer = setTimeout(() => fail(unreachable()), req.timeoutMs)
-    const onAbort = () => fail(unreachable())
+    let streamFail: ((err: OutboundError) => void) | null = null
+    const failNow = () => (streamFail ? streamFail(unreachable()) : fail(unreachable()))
+    let timer = setTimeout(failNow, req.timeoutMs)
+    const restartTimer = () => {
+      clearTimeout(timer)
+      timer = setTimeout(failNow, req.timeoutMs)
+    }
+    const onAbort = failNow
     req.signal?.addEventListener('abort', onAbort, { once: true })
-    request.on('error', (err) => fail(err instanceof OutboundError ? err : unreachable()))
+    request.on('error', (err) => {
+      const e = err instanceof OutboundError ? err : unreachable()
+      if (streamFail) streamFail(e)
+      else fail(e)
+    })
     request.end(req.body)
   })
 }

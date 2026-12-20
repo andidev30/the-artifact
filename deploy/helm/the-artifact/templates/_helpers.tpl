@@ -121,6 +121,14 @@ Secret already holds, else a new random one. (list $ given secretName key)
 - name: RELEASE_CHECK
   value: 'false'
 {{- end }}
+{{- if not .Values.ai.enabled }}
+- name: AI_ENABLED
+  value: 'false'
+{{- end }}
+{{- with .Values.ai.allowedHosts }}
+- name: AI_ALLOWED_HOSTS
+  value: {{ . | quote }}
+{{- end }}
 {{- with .Values.webConcurrency | toString }}
 {{- if ne . "" }}
 - name: WEB_CONCURRENCY

@@ -23,7 +23,7 @@ Lists the workspaces you can publish to: `personal` and each organization you ar
 
 ### publish_artifact
 
-Publishes a page and returns its link.
+Publishes a page and returns its link. As structured content it answers `{ id, url, title, version, visibility, folder }`, the same as [`POST /api/publish`](#publishing-without-an-agent), and clients that support MCP Apps [show the page in the chat](#showing-pages-in-the-chat).
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ New pages are restricted in a personal workspace and visible to the organization
 
 ### update_files
 
-Publishes a new version of a page that changes only some of its files and keeps the rest of the current version as they are. A dashboard whose data is refreshed sends only `data.json`, not the HTML, scripts and images again. For people who can edit the page.
+Publishes a new version of a page that changes only some of its files and keeps the rest of the current version as they are. A dashboard whose data is refreshed sends only `data.json`, not the HTML, scripts and images again. For people who can edit the page. It answers with the same structured content as `publish_artifact`.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
@@ -128,7 +128,7 @@ Files a page into a folder, or takes it out of its folder, without publishing a 
 
 ### duplicate_artifact
 
-Makes a new page with a copy of the current version of a page you can open, like **Duplicate** in the app. The copy is yours, with its own link, and starts **Restricted**: nobody else is added, and it has no link settings, comments or views. It counts toward the `publish` [rate limit](/docs/configuration#rate-limits) and the target workspace's [quota](/docs/configuration#workspace-quotas).
+Makes a new page with a copy of the current version of a page you can open, like **Duplicate** in the app. The copy is yours, with its own link, and starts **Restricted**: nobody else is added, and it has no link settings, comments or views. It counts toward the `publish` [rate limit](/docs/configuration#rate-limits) and the target workspace's [quota](/docs/configuration#workspace-quotas). Its structured content is the copy's, in the same shape as for `publish_artifact`.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
@@ -245,7 +245,7 @@ How many times each version of a page was opened, and who opened it in the last 
 
 ### restore_version
 
-Makes an older version current again, like **Restore this version** in the history: its HTML and files are published again as a new version, and the link stays the same. Editors only.
+Makes an older version current again, like **Restore this version** in the history: its HTML and files are published again as a new version, and the link stays the same. Editors only. It answers with the same structured content as `publish_artifact`.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
@@ -303,6 +303,23 @@ Resolves the thread of a comment, or reopens it. For the person who started the 
 | `artifact_id` | yes | Id or link of the page |
 | `comment_id` | yes | A `comment_id` from `list_comments`; a reply's id resolves its thread |
 | `resolved` | no | `false` reopens the thread; `true` when left out |
+
+## Showing pages in the chat
+
+Clients that support the [MCP Apps extension](https://github.com/modelcontextprotocol/ext-apps) (`io.modelcontextprotocol/ui`) can show a page right under the tool call that published it, instead of only its link. The server ships the app they need, so nothing has to be set up in the client:
+
+| Resource | What it is |
+| --- | --- |
+| `ui://the-artifact/viewer` | The viewer (`text/html;profile=mcp-app`): one HTML document that shows the page's title and version, an **Open in The Artifact** link, and the page in a sandboxed frame, the same as an [embed](/docs/sharing#embedding). |
+| `artifact://{id}/view` | The current version of a page, for the viewer: its `id`, `title`, `version`, `url`, and a `frame` address that works only for you. |
+
+`publish_artifact`, `update_files`, `publish_upload`, `restore_version` and `duplicate_artifact` name the viewer in `_meta.ui.resourceUri`. The client renders it and hands it the tool's structured content; the viewer reads `artifact://{id}/view` through the client, over your agent's own connection, and frames the page.
+
+- **Restricted and organization pages show too**, for you only. The `frame` address carries a link signed for you, like the one the app's own viewer uses: your access is checked again on every request, and it stops working after 12 hours or as soon as you lose access. A new one is signed each time the viewer opens, so no lasting key stays in the chat.
+- **Nobody else sees more.** For a page you can't open, `artifact://{id}/view` answers the same "not found" as for a page that doesn't exist. Only the current version is shown, and only pages you can open yourself: a page shared with anyone who has the link and a key or password is shown only through its link.
+- **Pages show only while page content may be framed anywhere.** The client frames the viewer in a sandbox of its own, which often has no origin, so a narrowed `EMBED_FRAME_ANCESTORS` can't list it. Leave it unset (see the [configuration reference](/docs/configuration#optional)); with it set, clients show the viewer with an empty frame, and the link still works.
+
+Clients without the extension see the same text answers as before.
 
 ## Links to the conversation
 

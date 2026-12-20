@@ -119,6 +119,19 @@ export function setupCodeSetting(value: string | undefined): string | null {
   return code
 }
 
+// AI_ALLOWED_HOSTS: model servers on a private network or this machine that workspaces' AI settings
+// may use (src/ai/provider.ts), such as Ollama at localhost:11434. Other addresses must be public.
+// Each entry is a host name or IP, with a port to allow only that port.
+export function aiAllowedHosts(value: string | undefined): { host: string; port: string | null }[] {
+  const entries = (value ?? '').split(/[\s,]+/).filter(Boolean)
+  return entries.map((entry) => {
+    const m = /^(\[[0-9a-f:.]+\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?$/i.exec(entry)
+    if (!m)
+      throw new Error(`AI_ALLOWED_HOSTS must be host names or addresses with an optional port, like localhost:11434, separated by commas; got "${entry}".`)
+    return { host: m[1].toLowerCase().replace(/^\[|\]$/g, ''), port: m[2] ?? null }
+  })
+}
+
 const appUrl = required('APP_URL').replace(/\/$/, '')
 
 export const env = {
@@ -157,6 +170,11 @@ export const env = {
   // RELEASE_CHECK=false makes no request at all, for air-gapped installs.
   releaseCheck: process.env.RELEASE_CHECK !== 'false',
   migrateOnStart: process.env.MIGRATE_ON_START === 'true',
+  // The AI editor (src/ai/): workspaces bring their own model. AI_ENABLED=false hides it everywhere.
+  ai: {
+    enabled: process.env.AI_ENABLED !== 'false',
+    allowedHosts: aiAllowedHosts(process.env.AI_ALLOWED_HOSTS),
+  },
   // Bearer token for GET /api/cron/*, for hosts that run scheduled jobs from outside (Vercel Cron)
   cronSecret: process.env.CRON_SECRET ?? '',
   trustProxy: trustProxy(),

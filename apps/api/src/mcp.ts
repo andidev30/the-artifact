@@ -4,6 +4,8 @@ import {
   isLegacyRequest,
   McpServer,
   readRequestBody,
+  ResourceNotFoundError,
+  ResourceTemplate,
   WebStandardStreamableHTTPServerTransport,
   type AuthInfo,
   type ServerContext,
@@ -84,6 +86,7 @@ import { chooseWorkspace, listChoices, resolveWorkspaceKey, WorkspaceChoiceError
 import { MAX_VIEWERS, pageViewers, REPEAT_MINUTES, versionViews, VIEWER_RETENTION_DAYS } from './views.js'
 import { MAX_VERSION } from './validation.js'
 import { canMove, duplicatePage, movePage, TransferError } from './transfer.js'
+import { PAGE_TEMPLATE, VIEWER_HTML, VIEWER_MIME, VIEWER_TOOL_META, VIEWER_URI, viewerMeta, viewPage } from './mcp-app.js'
 
 const visibility = z
   .enum(['private', 'organization', 'link'])
@@ -119,7 +122,8 @@ async function published(artifact: Artifact, otherFiles: number) {
   )
 }
 
-// A published page as data, the same as POST /api/publish answers, for the CLI (packages/cli)
+// A published page as data, the same as POST /api/publish answers: for the CLI (packages/cli), and for the MCP
+// app's viewer (mcp-app.ts), which the tools that return it name in _meta
 async function publishedData(artifact: Artifact) {
   return {
     id: artifact.slug,
@@ -272,10 +276,38 @@ function buildServer(auth: McpAuth) {
   // What the publishing tools add to `who`: the conversation link the client sent, if any
   const from = (ctx: ServerContext) => ({ ...who, sourceUrl: sourceFromMeta(ctx.mcpReq._meta) })
 
+  // The MCP app (mcp-app.ts): the viewer the page tools name, and the page it reads for each of them
+  server.registerResource(
+    'viewer',
+    VIEWER_URI,
+    { title: 'Page viewer', description: 'Shows a published page with its title, version and a link to open it.', mimeType: VIEWER_MIME, _meta: viewerMeta() },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: VIEWER_MIME, text: VIEWER_HTML, _meta: viewerMeta() }] }),
+  )
+
+  server.registerResource(
+    'page',
+    new ResourceTemplate(PAGE_TEMPLATE, { list: undefined }),
+    {
+      title: 'Page to view',
+      description: "The current version of a page you can open: its title, version, link, and an address for the viewer's frame that works for you only.",
+      mimeType: 'application/json',
+    },
+    async (uri, { id }) => {
+      const refused = await overLimit(auth.userId, false)
+      if (refused) throw new Error(refused)
+      const slug = typeof id === 'string' ? decodeURIComponent(id) : ''
+      const page = await viewPage(slug, viewer)
+      // Missing and not yours look the same
+      if (!page) throw new ResourceNotFoundError(uri.href, `No page you can open has the id "${slug}".`)
+      return { contents: [page] }
+    },
+  )
+
   server.registerTool(
     'publish_artifact',
     {
       title: 'Publish a page',
+      _meta: VIEWER_TOOL_META,
       description:
         'Publish an HTML page and get a shareable link. Either one self-contained document (inline CSS and JS; scripts from public CDNs are fine), ' +
         'or a small site: html is the entry (index.html) and files holds the CSS, JS, images, fonts and data it loads by relative paths. ' +
@@ -311,7 +343,7 @@ function buildServer(auth: McpAuth) {
           visibility,
           folder,
         })
-        return await published(artifact, files?.length ?? 0)
+        return { ...(await published(artifact, files?.length ?? 0)), structuredContent: await publishedData(artifact) }
       } catch (err) {
         if (err instanceof PublishError) return text(err.message, true)
         return workspaceFailed(err)
@@ -323,6 +355,7 @@ function buildServer(auth: McpAuth) {
     'update_files',
     {
       title: 'Update some files of a page',
+      _meta: VIEWER_TOOL_META,
       description:
         'Publish a new version of a page that changes only some of its files and keeps the rest of the current version: ' +
         'add or replace files (index.html replaces the page itself) and remove others. For example, new data for a dashboard: send only data.json. ' +
@@ -348,11 +381,14 @@ function buildServer(auth: McpAuth) {
           remove,
           baseVersion: base_version,
         })
-        return await updated(
-          artifact,
-          (files ?? []).map((f) => f.path),
-          remove ?? [],
-        )
+        return {
+          ...(await updated(
+            artifact,
+            (files ?? []).map((f) => f.path),
+            remove ?? [],
+          )),
+          structuredContent: await publishedData(artifact),
+        }
       } catch (err) {
         if (err instanceof PublishError) return text(err.message, true)
         throw err
@@ -413,6 +449,7 @@ function buildServer(auth: McpAuth) {
       'publish_upload',
       {
         title: 'Publish uploaded files',
+        _meta: VIEWER_TOOL_META,
         description:
           'Second step after prepare_upload: checks that every file arrived with the size and sha256 you listed, then publishes the page and returns its link. ' +
           'Pass artifact_id to publish a new version of an existing page; the link stays the same. ' +
@@ -752,6 +789,7 @@ function buildServer(auth: McpAuth) {
     'duplicate_artifact',
     {
       title: 'Duplicate a page',
+      _meta: VIEWER_TOOL_META,
       description:
         'Make a new page with a copy of the current version of a page you can open, in a workspace you can publish to. ' +
         'The copy is yours, has its own link and starts restricted: nobody else is added, and it has no link settings, comments or views. ' +
@@ -777,12 +815,15 @@ function buildServer(auth: McpAuth) {
         // A token for one workspace copies there by default; a connection to all of them has to be told where
         const key = to === undefined ? ((await workspaceFor(undefined)) ?? 'personal') : await resolveWorkspaceKey(viewer, to)
         const copy = await duplicatePage(artifact, viewer, key, { title: name, clientName: auth.clientName })
-        return text(
-          `Duplicated "${artifact.title}" as "${copy.title}" in ${await workspaceLabel(copy.organizationId)}.\n` +
-            `Link: ${artifactUrl(copy.slug)}\n` +
-            `artifact_id: ${copy.slug}\n` +
-            `Visibility: ${describeVisibility(copy.visibility)}.`,
-        )
+        return {
+          ...text(
+            `Duplicated "${artifact.title}" as "${copy.title}" in ${await workspaceLabel(copy.organizationId)}.\n` +
+              `Link: ${artifactUrl(copy.slug)}\n` +
+              `artifact_id: ${copy.slug}\n` +
+              `Visibility: ${describeVisibility(copy.visibility)}.`,
+          ),
+          structuredContent: await publishedData(copy),
+        }
       } catch (err) {
         return transferFailed(err)
       }
@@ -1078,6 +1119,7 @@ function buildServer(auth: McpAuth) {
     'restore_version',
     {
       title: 'Restore an older version',
+      _meta: VIEWER_TOOL_META,
       description:
         'Make an older version of a page current again, like Restore this version in the history. ' +
         'Nothing is overwritten: its HTML and files are published again as a new version, and the link stays the same. For people who can edit the page.',
@@ -1092,7 +1134,10 @@ function buildServer(auth: McpAuth) {
       if (version === artifact.currentVersion) return text('This is already the current version.', true)
       const updated = await restoreVersion(artifact, version, auth.userId)
       if (!updated) return text(`"${artifact.title}" has no version ${version}. Call list_versions to see its versions.`, true)
-      return text(`Restored version ${version} of "${updated.title}" as version ${updated.currentVersion}.\nLink: ${artifactUrl(updated.slug)}`)
+      return {
+        ...text(`Restored version ${version} of "${updated.title}" as version ${updated.currentVersion}.\nLink: ${artifactUrl(updated.slug)}`),
+        structuredContent: await publishedData(updated),
+      }
     }, true),
   )
 

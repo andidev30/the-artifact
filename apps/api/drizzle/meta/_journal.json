@@ -250,8 +250,29 @@
     {
       "idx": 35,
       "version": "7",
-      "when": 1797743355039,
-      "tag": "0035_version_source_url",
+      "when": 1797702608521,
+      "tag": "0035_ai_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797703547634,
+      "tag": "0036_ai_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797737686926,
+      "tag": "0037_ai_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797745402413,
+      "tag": "0038_version_source_url",
       "breakpoints": true
     }
   ]

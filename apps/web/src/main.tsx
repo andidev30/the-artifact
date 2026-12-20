@@ -30,6 +30,7 @@ import { FocusRescue, RouteFocus, SkipLink } from './components/Focus.tsx'
 const Admin = lazy(() => import('./pages/Admin.tsx').then((m) => ({ default: m.Admin })))
 const Settings = lazy(() => import('./pages/Settings.tsx').then((m) => ({ default: m.Settings })))
 const OrganizationSettings = lazy(() => import('./pages/OrganizationSettings.tsx').then((m) => ({ default: m.OrganizationSettings })))
+const AiEditor = lazy(() => import('./pages/AiEditor.tsx').then((m) => ({ default: m.AiEditor })))
 // Docs carries marked and every docs/*.md file
 const Docs = lazy(() => import('./pages/Docs.tsx').then((m) => ({ default: m.Docs })))
 
@@ -52,6 +53,14 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/authorize" element={<Authorize />} />
         <Route path="/a/:slug" element={<Viewer />} />
         <Route path="/a/:slug/compare" element={<Compare />} />
+        <Route
+          path="/ai/:id"
+          element={
+            <Suspense fallback={<Loading />}>
+              <AiEditor />
+            </Suspense>
+          }
+        />
         <Route
           path="/settings"
           element={

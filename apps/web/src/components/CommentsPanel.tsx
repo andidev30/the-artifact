@@ -31,6 +31,8 @@ type Props = {
   helper?: FrameHelper
   // A pin chosen on the page: its thread is scrolled to and focused
   focusThread?: { id: string } | null
+  // For editors when the page's workspace has AI: opens the AI editor with a thread passed on
+  onFixWithAi?: (threadId: string) => void
 }
 
 const excerpt = (text: string) => (text.length > 80 ? `${text.slice(0, 79)}…` : text)
@@ -47,7 +49,7 @@ const errorText = (err: unknown, fallback: string) => (err instanceof Error ? er
 // Comments on the page, one level of threads, oldest first. Bodies are plain text rendered as text
 // (never as HTML): they come from anyone who can open the page and show inside the app, outside the
 // page's sandbox.
-export function CommentsPanel({ slug, currentVersion, onClose, onSeen, onTotalChange, helper, focusThread }: Props) {
+export function CommentsPanel({ slug, currentVersion, onClose, onSeen, onTotalChange, helper, focusThread, onFixWithAi }: Props) {
   const [threads, setThreads] = useState<CommentThread[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [seenAt, setSeenAt] = useState<string | null>(null)
@@ -190,6 +192,7 @@ export function CommentsPanel({ slug, currentVersion, onClose, onSeen, onTotalCh
                     : null
                 }
                 onShow={helper ? () => helper.show(t.id) : undefined}
+                onFixWithAi={onFixWithAi && (() => onFixWithAi(t.id))}
               />
             ))}
           </ol>
@@ -228,9 +231,10 @@ type ThreadProps = {
   // For a thread about an element: its number while open, and where its element is on the page shown
   pin: { number: number | null; status: PinStatus | undefined } | null
   onShow?: () => void
+  onFixWithAi?: () => void
 }
 
-function Thread({ slug, thread, currentVersion, isNew, onChange, onTotalChange, onAnnounce, pin, onShow }: ThreadProps) {
+function Thread({ slug, thread, currentVersion, isNew, onChange, onTotalChange, onAnnounce, pin, onShow, onFixWithAi }: ThreadProps) {
   const [replying, setReplying] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -306,6 +310,11 @@ function Thread({ slug, thread, currentVersion, isNew, onChange, onTotalChange, 
         {thread.canResolve && (
           <button type="button" className="comment-action" onClick={() => setResolved(!thread.resolved)} disabled={busy}>
             {thread.resolved ? 'Reopen' : 'Resolve'}
+          </button>
+        )}
+        {onFixWithAi && !thread.resolved && (
+          <button type="button" className="comment-action" onClick={onFixWithAi}>
+            Fix with AI
           </button>
         )}
       </Item>

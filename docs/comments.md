@@ -55,6 +55,10 @@ To keep a burst of comments from becoming a burst of emails, each person gets at
 
 Without email, nothing is sent; new comments show in the app.
 
+## With AI
+
+When the page's workspace has [AI](/docs/ai) set up, everyone who can edit the page gets **Fix with AI** on each open thread. It opens the AI editor with the thread ready to send with your message; see [Passing on a comment](/docs/ai#passing-on-a-comment).
+
 ## From your agent
 
 Agents read comments with `list_comments` and answer with `reply_comment`, and can start a thread with `add_comment` and resolve one with `resolve_comment` (see [Publishing](/docs/publishing#list_comments)). For a pinned comment, `list_comments` also gives the element's selector, file, version and text, so the agent knows exactly what to change, and `add_comment` can pin a comment to an element too. They are told to read the open comments before publishing a new version, so you can say "deal with the comments on the launch plan".

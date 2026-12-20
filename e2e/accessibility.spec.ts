@@ -739,6 +739,38 @@ test('data export in account and organization settings', async ({ page }) => {
   await expectAccessible(page, 'organization settings, data export')
 })
 
+test('AI settings in account settings', async ({ page }) => {
+  await signUpPersonal(page, uniqueEmail('a11y-ai'))
+  await page.goto('/settings#ai')
+  const section = page.locator('section#ai')
+  await expect(section.getByLabel('Server address')).toBeVisible()
+  await expectAccessible(page, 'account settings, empty AI settings')
+
+  // With the keyboard alone: fill the form, test it and save
+  await section.getByLabel('Server address').focus()
+  // .invalid never resolves, so the test fails at once without leaving the machine
+  await page.keyboard.type('https://models.example.invalid/v1')
+  await page.keyboard.press('Tab')
+  await expect(section.getByLabel('Model', { exact: true })).toBeFocused()
+  await page.keyboard.type('test-model')
+  await page.keyboard.press('Tab')
+  await expect(section.getByLabel('API key')).toBeFocused()
+  await page.keyboard.type('sk-test-key')
+  await section.getByRole('button', { name: 'Test' }).press('Enter')
+  await expect(section.getByText('The model server could not be reached.')).toBeVisible()
+  await expectAccessible(page, 'account settings, AI test failed')
+
+  await section.getByRole('button', { name: 'Save' }).press('Enter')
+  await expect(section.getByLabel('API key')).toHaveAttribute('placeholder', 'Saved. Type a new key to replace it')
+  await expect(section.getByLabel('Remove the saved key')).toBeVisible()
+  await expectAccessible(page, 'account settings, saved AI settings')
+
+  // Removing asks first
+  await section.getByRole('button', { name: 'Remove AI settings' }).press('Enter')
+  await section.getByRole('button', { name: 'Remove AI settings' }).press('Enter')
+  await expect(section.getByLabel('Server address')).toHaveValue('')
+})
+
 test('webhooks in account settings', async ({ page }) => {
   await signUpPersonal(page, uniqueEmail('a11y-webhooks'))
   await page.goto('/settings#webhooks')

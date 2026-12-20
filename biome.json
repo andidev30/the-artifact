@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/drizzle/meta", "!pnpm-lock.yaml", "!deploy/seccomp-chromium.json"]
+    "includes": ["**", "!**/drizzle/meta", "!pnpm-lock.yaml", "!deploy/seccomp-chromium.json", "!**/*.md", "!**/*.yaml", "!**/*.yml"]
   },
   "formatter": {
     "indentStyle": "space",

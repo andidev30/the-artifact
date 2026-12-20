@@ -34,6 +34,20 @@ They call the Hono app in-process, so no server runs. Every table in the `public
 
 Thumbnails are off in tests (`CHROME_PATH` is empty). `thumbnails.test.ts` turns them on with the installed Google Chrome (override with `TEST_CHROME_PATH`) to check rendering, serving and network isolation; without Chrome those tests are skipped.
 
+### AI
+
+`ai-settings.test.ts` and the AI tests after it talk to `test/integration/fake-llm.ts`, a local stand-in for an OpenAI-compatible server that answers `/v1/chat/completions` with scripted tool calls or text, streamed or not, and records every request. It listens on `127.0.0.1`, which tests let through by setting `env.ai.allowedHosts`. No real model runs in CI: answers would change from run to run, and models need a GPU and gigabytes of downloads.
+
+The e2e run starts the same stand-in on `127.0.0.1:3009` (`e2e/fake-llm-server.ts`, port in `e2e/ports.ts`) and allows it on both APIs with `AI_ALLOWED_HOSTS`. Each turn it writes a page whose heading is the last message, names the page after it and answers "I wrote the page.", so `e2e/ai-editor.spec.ts` can check the editor end to end.
+
+To try a real model locally, run [Ollama](https://ollama.com) on the Mac itself (in Docker on a Mac it gets no GPU) with a model that calls tools:
+
+```sh
+ollama pull qwen2.5-coder:7b
+```
+
+Add `AI_ALLOWED_HOSTS=localhost:11434` to `apps/api/.env`, restart `pnpm dev`, and enter `http://localhost:11434/v1` as the **Server address** and `qwen2.5-coder:7b` as the **Model** under **Account settings** → **AI**, with no API key. **Test** should say the model can change pages.
+
 ## End-to-end tests
 
 `playwright.config.ts` starts two server pairs on dedicated ports, so a dev setup on 3000/5173 can keep running:

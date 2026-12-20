@@ -687,3 +687,16 @@
 .gallery-note {
   color: var(--ink-soft);
 }
+
+.ai-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+}
+
+.ai-start-drafts {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

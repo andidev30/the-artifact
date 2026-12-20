@@ -1,6 +1,6 @@
 # Audit log
 
-The audit log shows what happened in an organization: who signed in, who shared, moved or deleted pages or changed who can open them, who added, invited or removed people, who joined, left or changed roles, who changed the organization's settings or version retention, who exported the organization's data, who connected or disconnected agents, and who made or revoked access tokens.
+The audit log shows what happened in an organization: who signed in, who shared, moved or deleted pages or changed who can open them, who added, invited or removed people, who joined, left or changed roles, who changed the organization's settings, version retention or AI settings, who exported the organization's data, who connected or disconnected agents, and who made or revoked access tokens.
 
 **Enterprise feature.** The audit log works on a self-hosted server with an Enterprise license key. An instance admin adds the key under **Server admin**. Without a license, or once a license is past its 14-day grace period, nothing is recorded; events recorded before stay until they reach the end of their retention. The hosted service doesn't have it yet.
 
@@ -27,6 +27,7 @@ Every event says when it happened, who did it, what it was about, and the addres
 | Suspended, reactivated | Your identity provider deactivates or reactivates a member's account over [SCIM](/docs/scim) |
 | Changed settings | The organization's name or its two-factor requirement changes |
 | Changed version retention | An owner or admin changes how long older versions are kept ([Version retention](/docs/retention)), with the old and new limits |
+| Changed AI settings | An owner or admin changes the organization's [AI settings](/docs/ai): the server's host (never its full address), the model, whether the API key was changed or removed (never the key), whether the instructions changed, and the switches for images and the editor |
 | Started an export, downloaded an export | An owner asks for an [export of the organization](/docs/exporting-your-data) or downloads it, with whether it holds every version or only the current ones |
 | Connected an agent, disconnected an agent | A member approves an agent, which then reaches every organization they are in (recorded in each one they are in at the time), or it is disconnected: from their account settings, by the agent signing out, or by the server when the agent's refresh token was used twice |
 | Created an access token, revoked an access token | A member makes an access token for the organization, or someone revokes one |

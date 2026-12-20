@@ -37,6 +37,11 @@
   border-radius: 50%;
 }
 
+/* Drawn by CSS so it isn't text: the button's name says the account, and the initial isn't in it */
+.account-avatar[data-initial]::before {
+  content: attr(data-initial);
+}
+
 img.account-avatar {
   object-fit: cover;
 }

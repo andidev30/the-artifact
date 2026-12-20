@@ -22,6 +22,7 @@ describe('config for the web app', () => {
       newOrganizations: false,
       sso: [],
       pdf: false,
+      ai: true,
     })
   })
 })
