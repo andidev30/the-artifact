@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { DOMParser } from '@xmldom/xmldom'
 import { eq } from 'drizzle-orm'
@@ -16,6 +17,21 @@ const sp = { entityId: `${env.appUrl}/api/auth/sso/saml/metadata`, acsUrl: `${en
 const failed = `${env.appUrl}/login?error=sso_failed`
 // A response that answers no request of this browser, from an IdP no connection accepts unasked
 const unmatched = `${env.appUrl}/login?error=sso_unavailable`
+
+// node-saml and xml-crypto still depend on xmldom 0.8 while this server parses with 0.9, so "reads
+// nothing" has to watch both copies
+const require = createRequire(import.meta.url)
+const SamlDOMParser: typeof DOMParser = createRequire(require.resolve('@node-saml/node-saml'))('@xmldom/xmldom').DOMParser
+function spyOnParsing() {
+  const ours = vi.spyOn(DOMParser.prototype, 'parseFromString')
+  const nodeSaml = vi.spyOn(SamlDOMParser.prototype, 'parseFromString')
+  return {
+    notCalled() {
+      expect(ours).not.toHaveBeenCalled()
+      expect(nodeSaml).not.toHaveBeenCalled()
+    },
+  }
+}
 
 let idp: TestIdp
 let admin: TestUser
@@ -88,6 +104,12 @@ describe('SAML configuration', () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toMatchObject({ field: 'metadataXml' })
     expect(parseIdpMetadata(`<!DOCTYPE x [<!ENTITY a "b">]>${idp.metadata}`).ok).toBe(false)
+    // Whatever xmldom finds wrong, the admin reads the same message, and nothing is logged to the console
+    const console = vi.spyOn(globalThis.console, 'error')
+    for (const broken of [idp.metadata.slice(0, -20), idp.metadata.replace('<md:', '<nope:'), `${idp.metadata}<extra/>`, 'not xml at all']) {
+      expect(parseIdpMetadata(broken)).toEqual({ ok: false, error: expect.stringMatching(/^This is not SAML metadata/) })
+    }
+    expect(console).not.toHaveBeenCalled()
     expect(parseIdpMetadata(idp.metadata.replace(/<md:KeyDescriptor[\s\S]*<\/md:KeyDescriptor>/, '')).ok).toBe(false)
   })
 
@@ -269,10 +291,10 @@ describe('SAML sign-in', () => {
   it('refuses IdP-initiated responses unless turned on, without reading them', async () => {
     await configure()
     const response = samlResponse(idp, sp, { inResponseTo: null })
-    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    const parse = spyOnParsing()
     const res = await post(response)
     expect(res.headers.get('location')).toBe(unmatched)
-    expect(parse).not.toHaveBeenCalled()
+    parse.notCalled()
   })
 
   it('refuses a response for a request this server never sent', async () => {
@@ -312,10 +334,10 @@ describe('SAML without a license', () => {
     await configure({ allowIdpInitiated: true })
     await disableEnterprise()
     const response = samlResponse(idp, sp, { inResponseTo: null })
-    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    const parse = spyOnParsing()
     const res = await post(response)
     expect(res.headers.get('location')).toBe(`${env.appUrl}/login?error=sso_unavailable`)
-    expect(parse).not.toHaveBeenCalled()
+    parse.notCalled()
   })
 
   it('refuses a flow started while licensed once the license is gone', async () => {

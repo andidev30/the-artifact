@@ -222,7 +222,8 @@ export async function startSaml(c: Context, conn: SsoConnection, next: string | 
 // The Issuer of a response nobody asked for, only to pick the connection that then checks it in full
 function unverifiedIssuer(response: string): string | null {
   try {
-    const doc = new DOMParser({ errorHandler: {} }).parseFromString(Buffer.from(response, 'base64').toString('utf8'), 'text/xml')
+    // Errors are ignored (node-saml checks the whole response next); a fatal one throws and gives null
+    const doc = new DOMParser({ onError: () => {} }).parseFromString(Buffer.from(response, 'base64').toString('utf8'), 'text/xml')
     const root = doc?.documentElement
     for (let n = root?.firstChild ?? null; n; n = n.nextSibling) {
       if (n.nodeType === 1 && (n as unknown as Element).localName === 'Issuer') return n.textContent?.trim() || null
