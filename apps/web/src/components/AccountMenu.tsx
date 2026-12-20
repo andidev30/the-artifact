@@ -67,9 +67,7 @@ export function AccountMenu({ me }: { me: Me }) {
         {me.avatarUrl ? (
           <img className="account-avatar" src={me.avatarUrl} alt="" referrerPolicy="no-referrer" />
         ) : (
-          <span className="account-avatar" aria-hidden="true">
-            {display.slice(0, 1).toUpperCase()}
-          </span>
+          <span className="account-avatar" aria-hidden="true" data-initial={display.slice(0, 1).toUpperCase()} />
         )}
         <span className="account-name">{display}</span>
         <svg className="account-caret" viewBox="0 0 10 6" aria-hidden="true">

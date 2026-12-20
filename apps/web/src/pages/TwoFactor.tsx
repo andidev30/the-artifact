@@ -72,7 +72,7 @@ function SecondFactor({ methods, onExpired }: { methods: SecondFactorMethods; on
     setBusy(null)
   }
 
-  async function usePasskey() {
+  async function signInWithPasskey() {
     setBusy('passkey')
     setProblem(null)
     try {
@@ -112,7 +112,7 @@ function SecondFactor({ methods, onExpired }: { methods: SecondFactorMethods; on
       </p>
 
       {passkey && (
-        <button type="button" className="button" onClick={usePasskey} disabled={busy !== null}>
+        <button type="button" className="button" onClick={signInWithPasskey} disabled={busy !== null}>
           {busy === 'passkey' ? 'Waiting for your passkey' : 'Use your passkey'}
         </button>
       )}
