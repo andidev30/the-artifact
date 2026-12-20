@@ -18,8 +18,8 @@ import { currentThumbnails } from './thumbnails.js'
 // CONTENT_ORIGIN when there is one. The embed document stays on the app's origin: it is the address
 // people paste, runs no script, and holds nothing of the page but its frame.
 
-// Same as the viewer's frame in the web app (pages/Viewer.tsx)
-const SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads'
+// Same as the viewer's frame in the web app (pages/Viewer.tsx) and in the MCP app (mcp-app.ts)
+export const FRAME_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads'
 const SIZE = { width: 800, height: 600 }
 
 // The embed document runs no script and loads nothing but the page's own frame. Any site may frame
@@ -70,7 +70,7 @@ export function embedHtml(artifact: Artifact) {
   const src = `${env.contentOrigin ?? ''}/api/artifacts/${artifact.slug}/v/${artifact.currentVersion}/${keyQuery(artifact)}`
   return embedDocument(
     `${artifact.title} | ${SITE}`,
-    `<iframe class="page" src="${escapeHtml(src)}" title="${escapeHtml(artifact.title)}" sandbox="${SANDBOX}" allow="fullscreen"></iframe>
+    `<iframe class="page" src="${escapeHtml(src)}" title="${escapeHtml(artifact.title)}" sandbox="${FRAME_SANDBOX}" allow="fullscreen"></iframe>
 <div class="bar"><a href="${escapeHtml(open)}" target="_blank" rel="noopener">Open in ${SITE}</a></div>`,
   )
 }

@@ -27,6 +27,8 @@ Any agent that supports remote MCP servers over HTTP can connect. It signs in on
 | [OpenAI Codex (CLI and IDE extension)](#openai-codex) | Streamable HTTP | Browser (`codex mcp login`) or access token | Not yet |
 | [Windsurf (Devin Desktop)](#windsurf-devin-desktop) | Streamable HTTP (`serverUrl`) | Browser or access token | Not yet |
 
+Clients that support the MCP Apps extension (Claude, ChatGPT, VS Code, Goose and others) also [show pages in the chat](/docs/publishing#showing-pages-in-the-chat) under the call that published them.
+
 **Tested** means someone connected that agent and published a page with it on the date shown. **Not yet** means the setup follows the agent's own documentation as of 2026-09-28, but nobody has published a page with it yet. If a step here is wrong for your version, the agent's own MCP documentation wins.
 
 ## Claude Code
