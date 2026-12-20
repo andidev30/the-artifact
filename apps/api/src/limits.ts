@@ -61,6 +61,10 @@ const CORE = {
   'data-export': { max: 1, seconds: HOUR },
   // Webhooks one account adds and test messages it sends
   webhook: { max: 60, seconds: HOUR },
+  // Requests to a workspace's model server one account sends with Test in its AI settings
+  'ai-test': { max: 30, seconds: HOUR },
+  // Messages one account sends to the AI editor, each a turn of up to 12 model calls
+  'ai-message': { max: 60, seconds: HOUR },
   // "Page opened" events one webhook gets for one page; opens past it aren't sent
   'webhook-page-opened': { max: 1, seconds: 10 * MINUTE },
 } satisfies Record<string, Rule>

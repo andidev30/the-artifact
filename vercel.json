@@ -10,7 +10,7 @@
   "regions": ["hnd1"],
   "functions": {
     "api/index.js": {
-      "maxDuration": 60,
+      "maxDuration": 300,
       "includeFiles": "apps/web/dist/index.html"
     }
   },

@@ -19,6 +19,8 @@ export type AppConfig = {
   sso?: { id: string; name: string }[]
   // Pages can be downloaded as PDFs: the server has the browser that renders thumbnails
   pdf?: boolean
+  // The AI editor and its settings; off with AI_ENABLED=false
+  ai?: boolean
   // The API didn't answer (restarting, or down); the other fields are guesses
   unreachable?: boolean
 }

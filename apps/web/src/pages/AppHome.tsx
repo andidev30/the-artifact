@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import type { Me } from '../api'
+import { aiAvailable, listAiDrafts, startAiSession, type Me } from '../api'
 import { AccountHeader } from '../components/AccountHeader'
 import { AddedNotice } from '../components/AddedNotice'
 import { AutoJoinNotice } from '../components/AutoJoinNotice'
@@ -9,6 +9,7 @@ import { Gallery } from '../components/Gallery'
 import { InvitationNotice } from '../components/InvitationNotice'
 import '../components/SignInSecurity.css'
 import { APP_HOST } from '../config'
+import { useConfig } from '../useConfig'
 import { useMe } from '../useMe'
 import { useWorkspace } from '../workspace'
 import { LoadError, Loading } from './Status'
@@ -58,6 +59,7 @@ function Home({ me }: { me: Me }) {
           <h1>Pages</h1>
           <p>{org ? `Everything published to ${org.name}. Your role: ${ROLE_LABEL[org.role]}.` : 'Everything your agents publish for you.'}</p>
         </div>
+        {!org?.blocked && <AiStart key={org?.id ?? 'personal'} workspace={org?.id ?? 'personal'} />}
 
         {!org?.blocked && (
           <Gallery
@@ -131,5 +133,69 @@ function TwoFactorNotice({ me }: { me: Me }) {
         Set up two-factor sign-in
       </Link>
     </div>
+  )
+}
+
+// Starting a page in the AI editor, and the AI drafts the person hasn't published yet, when the
+// workspace has AI set up
+function AiStart({ workspace }: { workspace: string }) {
+  const config = useConfig()
+  const navigate = useNavigate()
+  const [available, setAvailable] = useState(false)
+  const [drafts, setDrafts] = useState<{ id: string; title: string | null }[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+
+  useEffect(() => {
+    if (!config?.ai) return
+    let active = true
+    aiAvailable({ workspace }).then(async (ok) => {
+      if (!active) return
+      setAvailable(ok)
+      if (ok) {
+        const list = await listAiDrafts(workspace).catch(() => [])
+        if (active) setDrafts(list)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [config?.ai, workspace])
+
+  if (!available) return null
+
+  async function start() {
+    setStarting(true)
+    setError(null)
+    try {
+      navigate(`/ai/${await startAiSession({ workspace })}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The AI editor could not be opened. Try again.')
+      setStarting(false)
+    }
+  }
+
+  return (
+    <section className="ai-start" aria-label="AI">
+      <button type="button" className="button button-small" onClick={start} disabled={starting}>
+        Create a page with AI
+      </button>
+      {drafts.length > 0 && (
+        <p className="ai-start-drafts">
+          Drafts not published yet:{' '}
+          {drafts.map((d, i) => (
+            <span key={d.id}>
+              {i > 0 && ', '}
+              <Link to={`/ai/${d.id}`}>{d.title ?? 'Untitled draft'}</Link>
+            </span>
+          ))}
+        </p>
+      )}
+      {error && (
+        <p className="auth-notice" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }

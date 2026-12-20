@@ -17,6 +17,7 @@ const USING: DocPage[] = [
   { slug: 'retention', title: 'Version retention' },
   { slug: 'comments', title: 'Comments' },
   { slug: 'webhooks', title: 'Webhooks' },
+  { slug: 'ai', title: 'AI' },
   { slug: 'audit-log', title: 'Audit log' },
   { slug: 'signing-in', title: 'Signing in' },
   { slug: 'exporting-your-data', title: 'Exporting your data' },

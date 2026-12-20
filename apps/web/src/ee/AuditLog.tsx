@@ -46,6 +46,7 @@ const ACTION_LABEL: Record<string, string> = {
   'member.reactivated': 'Reactivated',
   'organization.settings_changed': 'Changed settings',
   'organization.retention_changed': 'Changed version retention',
+  'organization.ai_settings_changed': 'Changed AI settings',
   'organization.export_requested': 'Started an export',
   'organization.export_downloaded': 'Downloaded an export',
   'agent.connected': 'Connected an agent',
@@ -66,6 +67,7 @@ const DISCONNECT_LABEL: Record<string, string> = {
   token_reused: 'Its refresh token was used twice, so the connection ended',
 }
 const RETENTION_LABEL: Record<string, string> = { keepDays: 'Days to keep', keepVersions: 'Versions to keep' }
+const AI_LABEL: Record<string, string> = { server: 'Server', model: 'Model', apiKey: 'API key', instructions: 'Instructions', vision: 'Images', enabled: 'On' }
 
 const label = (map: Record<string, string>, v: unknown) => map[String(v)] ?? String(v)
 const show = (v: unknown) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v))
@@ -125,6 +127,14 @@ function summary(e: AuditEvent): string {
         .map(([k, v]) => {
           const change = v as { from: number | null; to: number | null }
           return `${label(RETENTION_LABEL, k)}: ${change.from ?? 'no limit'} to ${change.to ?? 'no limit'}`
+        })
+        .join('; ')
+    case 'organization.ai_settings_changed':
+      return Object.entries(d)
+        .map(([k, v]) => {
+          if (typeof v === 'string') return `${label(AI_LABEL, k)}: ${v}`
+          const change = v as { from: unknown; to: unknown }
+          return `${label(AI_LABEL, k)}: ${show(change.from)} to ${show(change.to)}`
         })
         .join('; ')
     case 'organization.export_requested':

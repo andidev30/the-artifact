@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   acceptShare,
+  aiAvailable,
   currentVersion,
   downloadPdf,
   downloadUrl,
@@ -10,6 +11,7 @@ import {
   getArtifact,
   logout,
   PasswordNeeded,
+  startAiSession,
   unlockPage,
   versionUrl,
   type ArtifactPage,
@@ -335,6 +337,25 @@ function PageFrame({
   const [dialog, setDialog] = useState<'rename' | 'delete' | 'duplicate' | 'move' | 'tags' | null>(null)
   const [announce, setAnnounce] = useState('')
   const config = useConfig()
+  // Editors of a page whose workspace has AI set up can change it in the AI editor
+  const [canUseAi, setCanUseAi] = useState(false)
+  useEffect(() => {
+    if (!config?.ai || !page.canEdit || !email) return
+    let active = true
+    aiAvailable({ page: page.slug }).then((ok) => active && setCanUseAi(ok))
+    return () => {
+      active = false
+    }
+  }, [config?.ai, page.canEdit, page.slug, email])
+  // With a comment thread to pass on to the AI, from the comments panel
+  async function editWithAi(comment?: string) {
+    try {
+      const id = await startAiSession({ page: page.slug })
+      navigate(comment ? `/ai/${id}?${new URLSearchParams({ comment })}` : `/ai/${id}`)
+    } catch (err) {
+      setAnnounce(err instanceof Error ? err.message : 'The AI editor could not be opened. Try again.')
+    }
+  }
   // A PDF of the version on screen, printed by the server
   const [pdf, setPdf] = useState<{ making: true } | { error: string } | null>(null)
   // Signed-in people get the comment helper in the frame, to pin comments to elements of the page
@@ -506,6 +527,11 @@ function PageFrame({
               {page.views > 0 && <span className="viewer-views-count">{page.views}</span>}
             </button>
           )}
+          {canUseAi && (
+            <button type="button" className="viewer-history" onClick={() => editWithAi()}>
+              Edit with AI
+            </button>
+          )}
           {page.canEdit && (
             <button
               ref={historyButton}
@@ -589,6 +615,7 @@ function PageFrame({
             onClose={closePanel}
             helper={helper}
             focusThread={focusThread}
+            onFixWithAi={canUseAi ? (id) => void editWithAi(id) : undefined}
             onSeen={() => onChange({ ...pageRef.current, comments: { total: pageRef.current.comments?.total ?? 0, unread: 0 } })}
             onTotalChange={(delta) => {
               const counts = pageRef.current.comments ?? { total: 0, unread: 0 }
