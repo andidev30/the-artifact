@@ -927,6 +927,11 @@ export const aiSettings = pgTable(
     instructions: text('instructions').notNull().default(''),
     // The model reads images, so people may attach them
     vision: boolean('vision').notNull().default(false),
+    // Another model that describes attached images in text for the model above, when that one doesn't
+    // read them. Its own server and sealed key are optional; null means the main model's
+    visionModel: text('vision_model'),
+    visionBaseUrl: text('vision_base_url'),
+    visionApiKey: text('vision_api_key'),
     // Off keeps the settings but hides the AI editor
     enabled: boolean('enabled').notNull().default(true),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),

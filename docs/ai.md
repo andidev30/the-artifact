@@ -19,9 +19,11 @@ If someone publishes a new version while you have a draft (from an agent, or ano
 
 ### Showing the model a picture
 
-When the workspace's model reads images (**The model reads images** in its settings), you can attach screenshots, sketches or a design to copy: **Attach image**, paste into the message box, or drop them on it. Up to 3 PNG, JPEG or WebP images go with one message; the browser scales larger ones down to about 1568 pixels on the long side and under 1 MB before sending. Images are kept with the conversation, so everyone who can edit the page sees them, and they are deleted with it.
+When the workspace takes images (**Images people attach** in its settings, see [Images](#images)), you can attach screenshots, sketches or a design to copy: **Attach image**, paste into the message box, or drop them on it. Up to 3 PNG, JPEG or WebP images go with one message; the browser scales larger ones down to about 1568 pixels on the long side and under 1 MB before sending. Images are kept with the conversation, so everyone who can edit the page sees them, and they are deleted with it.
 
-The model gets the 4 newest images of the conversation with each message; older ones, and all of them once images are turned off, are replaced by a note saying one was there.
+When the model reads images itself, it gets the 4 newest images of the conversation with each message; older ones, and all of them once images are turned off, are replaced by a note saying one was there.
+
+When another model describes them, the editor first shows **Read the images** while the image model writes what it sees in each new image: the layout, colours, fonts and every piece of text. The model that changes the page gets those descriptions instead of the pictures. Each image is described once and the description is kept with the conversation, so later messages don't send it again. If the image model fails, the message and its images are still kept, and your next message tries the missing descriptions again.
 
 ### Passing on a comment
 
@@ -54,10 +56,22 @@ The editor works with any server that speaks the OpenAI chat completions API (`P
 | **Model** | The model's name as the server lists it, e.g. `gpt-5` or `qwen2.5-coder:7b` |
 | **API key** | Sent as `Authorization: Bearer <key>`. Leave it empty for a server that needs none, such as a local Ollama. |
 | **Instructions** | Sent with every request: brand colors, fonts, tone and rules every page should follow. Up to 4,000 characters. |
-| **The model reads images** | Turn it on for a model with vision, so people can attach screenshots and pictures |
+| **Images people attach** | **Off**, **The model reads them** for a model with vision, or **Another model describes them** for a model without it (see [Images](#images)) |
 | **People can use AI in this workspace** | Off keeps the settings but hides the editor |
 
 The model must support tool calling: the editor changes pages through tools. Choose **Test** to send one short request with what is in the form, saved or not. It says whether the model answered and whether it can call tools, or what went wrong, such as a refused key or a model name the server doesn't know.
+
+## Images
+
+Many models that write code well don't read images. With **Another model describes them**, a second model reads the pictures people attach and describes them in words for the first one. The image model needs no tool calling.
+
+| Setting | What to enter |
+| --- | --- |
+| **Image model** | Its name as its server lists it, e.g. `gpt-5-mini` or `llava` |
+| **Image model server address** | Empty to use the **Server address** and **API key** above, such as one OpenRouter account for both. Otherwise another server, under the same rules as the first, including [private networks](#models-on-a-private-network). |
+| **Image model API key** | Shown when the image model has its own server. Encrypted and only sent to that address, like the main key. |
+
+**Test image model** sends a small red picture and asks for its colour: it says whether the model answered and saw the picture, or what went wrong. Images, and the descriptions written from them, go to the image model's server; the descriptions then go to the main model's server too.
 
 ## The API key
 
@@ -65,7 +79,7 @@ The key is encrypted on the server, like webhook secrets (see [Encryption key](/
 
 A saved key is only ever sent to the address it was saved with. Changing the **Server address** asks for the key again, so nobody who can edit the settings can send the key somewhere else. Everything people type into the editor, and the pages it changes, go to the model server: choose one your organization trusts with them.
 
-The [audit log](/docs/audit-log) records changes to an organization's AI settings: the server's host, the model, and whether the key was changed or removed, never the key itself.
+The [audit log](/docs/audit-log) records changes to an organization's AI settings: the server's host, the model, and whether the key was changed or removed, never the key itself; the same for the image model.
 
 ## Models on a private network
 

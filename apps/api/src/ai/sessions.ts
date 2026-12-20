@@ -191,8 +191,9 @@ export async function appendMessages(sessionId: string, messages: ModelMessage[]
   await db.update(s).set({ updatedAt: new Date() }).where(eq(s.id, sessionId))
 }
 
-// An image in a stored user message: the blob it is in, swapped for its bytes when sent to the model
-type StoredImage = { type: 'attachment'; sha256: string; mediaType: ImageType }
+// An image in a stored user message: the blob it is in, swapped for its bytes when sent to a model
+// that reads images, or for its description, written once by the workspace's image model
+type StoredImage = { type: 'attachment'; sha256: string; mediaType: ImageType; description?: string }
 // A comment thread passed on with the message, as it was then; sent to the model as text before the message
 type StoredComment = { type: 'comment'; comment: QuotedComment }
 type StoredUserPart = { type: 'text'; text: string } | StoredImage | StoredComment
@@ -201,6 +202,13 @@ type StoredUserPart = { type: 'text'; text: string } | StoredImage | StoredComme
 // with screenshots doesn't send them all every time
 export const HISTORY_IMAGES = 4
 const EARLIER_IMAGE = { type: 'text' as const, text: '[An image the person attached earlier, no longer shown.]' }
+const describedImage = (description: string) => ({
+  type: 'text' as const,
+  text: `[An image the person attached, described by another model that read it:]\n${description}`,
+})
+
+// How images reach the model: as files, as the image model's descriptions, or as a note only
+export type ImageMode = 'files' | 'descriptions' | 'none'
 
 // The person's message as stored, with its images saved as blobs in the same transaction
 export async function appendUserMessage(sessionId: string, text: string, images: Image[], authorId: string, comment: QuotedComment | null = null) {
@@ -225,16 +233,56 @@ export async function appendUserMessage(sessionId: string, text: string, images:
   })
 }
 
-// The newest messages for the model. With vision, the newest images go as files; without it, or for
-// older ones, a note says one was there. `attaching` images of the message being sent count first.
-export async function history(sessionId: string, vision: boolean, attaching = 0): Promise<ModelMessage[]> {
+// Describes the newest images of the session that have no description yet (the ones just sent, or
+// ones whose describing failed before) and keeps the descriptions with their messages. Only one turn
+// runs at a time (claimTurn), so nothing else writes these messages meanwhile. onStart is called
+// before the first image is described; describing errors are thrown after what worked is saved.
+export async function describeMissing(
+  sessionId: string,
+  describe: (image: { bytes: Buffer; mediaType: ImageType }) => Promise<string>,
+  onStart: () => Promise<void> | void,
+): Promise<void> {
+  const rows = await db
+    .select({ id: m.id, content: m.content })
+    .from(m)
+    .where(and(eq(m.sessionId, sessionId), eq(m.role, 'user'), sql`${m.attachments} is not null`))
+    .orderBy(desc(m.createdAt))
+    .limit(HISTORY_IMAGES)
+  const todo: { row: (typeof rows)[number]; part: StoredImage }[] = []
+  let seen = 0
+  for (const row of rows) {
+    const content = (row.content as { content: unknown }).content
+    if (!Array.isArray(content)) continue
+    for (const part of [...(content as StoredUserPart[])].reverse()) {
+      if (part.type !== 'attachment' || seen >= HISTORY_IMAGES) continue
+      seen += 1
+      if (!part.description) todo.push({ row, part })
+    }
+  }
+  if (!todo.length) return
+  await onStart()
+  const results = await Promise.allSettled(
+    todo.map(async ({ part }) => {
+      const bytes = await getBlob(part.sha256)
+      if (bytes) part.description = await describe({ bytes, mediaType: part.mediaType })
+    }),
+  )
+  for (const row of new Set(todo.map((t) => t.row))) await db.update(m).set({ content: row.content }).where(eq(m.id, row.id))
+  const failed = results.find((r) => r.status === 'rejected')
+  if (failed) throw (failed as PromiseRejectedResult).reason
+}
+
+// The newest messages for the model. With 'files', the newest images go as files; with
+// 'descriptions', every image goes as its description; otherwise, or for older ones, a note says one
+// was there. `attaching` images of the message being sent count first.
+export async function history(sessionId: string, mode: ImageMode, attaching = 0): Promise<ModelMessage[]> {
   const rows = await db.select().from(m).where(eq(m.sessionId, sessionId)).orderBy(desc(m.createdAt)).limit(HISTORY)
   const stored = rows.reverse().map((r) => r.content as ModelMessage)
   // Start at a person's message, so no tool result is left without the call it answers
   const start = stored.findIndex((msg) => msg.role === 'user')
   if (start === -1) return []
   const messages = stored.slice(start)
-  let left = vision ? Math.max(0, HISTORY_IMAGES - attaching) : 0
+  let left = mode === 'files' ? Math.max(0, HISTORY_IMAGES - attaching) : 0
   const out: ModelMessage[] = []
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i]
@@ -246,6 +294,7 @@ export async function history(sessionId: string, vision: boolean, attaching = 0)
       [...(msg.content as StoredUserPart[])].reverse().map(async (part) => {
         if (part.type === 'comment') return { type: 'text' as const, text: commentText(part.comment) }
         if (part.type !== 'attachment') return part
+        if (mode === 'descriptions') return part.description ? describedImage(part.description) : EARLIER_IMAGE
         if (left <= 0) return EARLIER_IMAGE
         left -= 1
         const bytes = await getBlob(part.sha256)

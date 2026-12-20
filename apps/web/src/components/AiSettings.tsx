@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { type AiSettings, type AiSettingsInput, deleteAiSettings, FieldError, getAiSettings, saveAiSettings, testAiSettings } from '../api'
+import { type AiSettings, type AiSettingsInput, deleteAiSettings, FieldError, getAiSettings, saveAiSettings, testAiSettings, testAiVisionModel } from '../api'
 import './SignInSecurity.css'
 import './Webhooks.css'
 import './AiSettings.css'
@@ -9,6 +9,8 @@ const errorText = (err: unknown, fallback: string) => (err instanceof Error ? er
 
 type Loadable = { kind: 'loading' } | { kind: 'ready'; settings: AiSettings | null } | { kind: 'error' }
 type Note = { tone: 'ok' | 'bad'; text: string }
+// How people's images reach the model: not at all, as they are, or described by another model
+type Images = 'off' | 'model' | 'describe'
 
 // The model the AI editor uses in one workspace: 'personal' in account settings, an organization id
 // in its settings (owners and admins). Any server with an OpenAI-compatible chat completions API.
@@ -68,15 +70,22 @@ function AiForm({ workspace, settings, onChange }: { workspace: string; settings
     instructions: `${uid}-instructions`,
     instructionsHint: `${uid}-instructions-hint`,
     status: `${uid}-status`,
+    visionModel: `${uid}-vision-model`,
+    visionBaseUrl: `${uid}-vision-url`,
+    visionApiKey: `${uid}-vision-key`,
+    visionHint: `${uid}-vision-hint`,
   }
   const [baseUrl, setBaseUrl] = useState(settings?.baseUrl ?? '')
   const [model, setModel] = useState(settings?.model ?? '')
   const [apiKey, setApiKey] = useState('')
   const [removeKey, setRemoveKey] = useState(false)
   const [instructions, setInstructions] = useState(settings?.instructions ?? '')
-  const [vision, setVision] = useState(settings?.vision ?? false)
+  const [images, setImages] = useState<Images>(settings?.vision ? 'model' : settings?.visionModel ? 'describe' : 'off')
+  const [visionModel, setVisionModel] = useState(settings?.visionModel ?? '')
+  const [visionBaseUrl, setVisionBaseUrl] = useState(settings?.visionBaseUrl ?? '')
+  const [visionApiKey, setVisionApiKey] = useState('')
   const [enabled, setEnabled] = useState(settings?.enabled ?? true)
-  const [busy, setBusy] = useState<'save' | 'test' | 'delete' | null>(null)
+  const [busy, setBusy] = useState<'save' | 'test' | 'test-vision' | 'delete' | null>(null)
   const [error, setError] = useState<{ text: string; field?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -87,8 +96,15 @@ function AiForm({ workspace, settings, onChange }: { workspace: string; settings
     model,
     ...(apiKey.trim() ? { apiKey: apiKey.trim() } : removeKey ? { apiKey: null } : {}),
     instructions,
-    vision,
+    vision: images === 'model',
     enabled,
+    ...(images === 'describe'
+      ? {
+          visionModel: visionModel.trim(),
+          visionBaseUrl: visionBaseUrl.trim() || null,
+          ...(visionApiKey.trim() ? { visionApiKey: visionApiKey.trim() } : !visionBaseUrl.trim() ? { visionApiKey: null } : {}),
+        }
+      : { visionModel: null }),
   })
 
   function failed(err: unknown, fallback: string) {
@@ -123,6 +139,25 @@ function AiForm({ workspace, settings, onChange }: { workspace: string; settings
           : result.tools
             ? { tone: 'ok', text: `It works. ${model} answered and can change pages.` }
             : { tone: 'bad', text: `${model} answered, but it doesn’t call tools, so it can’t change pages. Choose a model that supports tool calling.` },
+      )
+    } catch (err) {
+      failed(err, 'The test could not be run. Try again.')
+    }
+    setBusy(null)
+  }
+
+  async function testVision() {
+    setBusy('test-vision')
+    setError(null)
+    setNote(null)
+    try {
+      const result = await testAiVisionModel(workspace, input())
+      setNote(
+        !result.ok
+          ? { tone: 'bad', text: result.error }
+          : result.sees
+            ? { tone: 'ok', text: `It works. ${visionModel.trim()} read a test picture.` }
+            : { tone: 'bad', text: `${visionModel.trim()} answered, but didn’t see the test picture. Choose a model that reads images.` },
       )
     } catch (err) {
       failed(err, 'The test could not be run. Try again.')
@@ -215,10 +250,86 @@ function AiForm({ workspace, settings, onChange }: { workspace: string; settings
           Sent with every request: colors, fonts, tone and rules every page should follow.
         </p>
       </div>
-      <label className="settings-check">
-        <input type="checkbox" checked={vision} onChange={(e) => setVision(e.target.checked)} />
-        <span>The model reads images, so people can attach screenshots and pictures</span>
-      </label>
+      <fieldset className="webhook-events">
+        <legend>Images people attach</legend>
+        <label className="settings-check">
+          <input type="radio" name={`${uid}-images`} checked={images === 'off'} onChange={() => setImages('off')} />
+          <span>Off</span>
+        </label>
+        <label className="settings-check">
+          <input type="radio" name={`${uid}-images`} checked={images === 'model'} onChange={() => setImages('model')} />
+          <span>
+            The model reads them <span className="webhook-hint">For a model with vision</span>
+          </span>
+        </label>
+        <label className="settings-check">
+          <input type="radio" name={`${uid}-images`} checked={images === 'describe'} onChange={() => setImages('describe')} />
+          <span>
+            Another model describes them <span className="webhook-hint">For a model without vision: an image model writes what it sees</span>
+          </span>
+        </label>
+      </fieldset>
+      {images === 'describe' && (
+        <div className="ai-vision">
+          <div className="field">
+            <label htmlFor={ids.visionModel}>Image model</label>
+            <input
+              id={ids.visionModel}
+              value={visionModel}
+              onChange={(e) => setVisionModel(e.target.value)}
+              placeholder="gpt-5-mini"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={describedBy('visionModel')}
+              {...invalid('visionModel')}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={ids.visionBaseUrl}>Image model server address</label>
+            <input
+              id={ids.visionBaseUrl}
+              type="url"
+              value={visionBaseUrl}
+              onChange={(e) => setVisionBaseUrl(e.target.value)}
+              placeholder="Same as above"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={describedBy('visionBaseUrl', ids.visionHint)}
+              {...invalid('visionBaseUrl')}
+            />
+            <p id={ids.visionHint} className="field-hint">
+              Leave empty to use the server and API key above.
+            </p>
+          </div>
+          {visionBaseUrl.trim() && (
+            <div className="field">
+              <label htmlFor={ids.visionApiKey}>Image model API key</label>
+              <input
+                id={ids.visionApiKey}
+                type="password"
+                value={visionApiKey}
+                onChange={(e) => setVisionApiKey(e.target.value)}
+                placeholder={settings?.hasVisionKey ? 'Saved. Type a new key to replace it' : 'Leave empty if the server needs none'}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={describedBy('visionApiKey')}
+                {...invalid('visionApiKey')}
+              />
+            </div>
+          )}
+          <div className="settings-buttons">
+            <button
+              type="button"
+              className="button button-small button-quiet"
+              disabled={busy !== null || !baseUrl.trim() || !model.trim() || !visionModel.trim()}
+              onClick={testVision}
+            >
+              {busy === 'test-vision' ? 'Testing' : 'Test image model'}
+            </button>
+          </div>
+        </div>
+      )}
       <label className="settings-check">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span>People can use AI in this workspace</span>
@@ -227,7 +338,11 @@ function AiForm({ workspace, settings, onChange }: { workspace: string; settings
         {error?.text ?? note?.text ?? ''}
       </p>
       <div className="settings-buttons">
-        <button type="submit" className="button button-small" disabled={busy !== null || !baseUrl.trim() || !model.trim()}>
+        <button
+          type="submit"
+          className="button button-small"
+          disabled={busy !== null || !baseUrl.trim() || !model.trim() || (images === 'describe' && !visionModel.trim())}
+        >
           {busy === 'save' ? 'Saving' : 'Save'}
         </button>
         <button type="button" className="button button-small button-quiet" disabled={busy !== null || !baseUrl.trim() || !model.trim()} onClick={test}>

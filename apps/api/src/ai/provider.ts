@@ -88,7 +88,8 @@ export function languageModel(s: ModelSettings): LanguageModel {
 
 // What went wrong, for the people using the editor: never the key, and nothing from the server's
 // answer beyond its status, since a hostile server could put anything there
-export function describeModelError(err: unknown, model: string): string {
+// images: the request was for the model that describes images, which needs no tools
+export function describeModelError(err: unknown, model: string, images = false): string {
   const cause = err instanceof Error && err.cause ? err.cause : null
   if (err instanceof OutboundError || cause instanceof OutboundError) {
     const e = (err instanceof OutboundError ? err : cause) as OutboundError
@@ -99,7 +100,7 @@ export function describeModelError(err: unknown, model: string): string {
     if (status === 401 || status === 403) return 'The model server refused the API key.'
     if (status === 404) return `The model server has no model named “${model}”, or the address is wrong.`
     if (status === 429) return 'The model server is busy, or the key has run out of quota. Try again later.'
-    if (status === 400) return 'The model server refused the request. Check that the model supports tools.'
+    if (status === 400) return `The model server refused the request. Check that the model ${images ? 'reads images' : 'supports tools'}.`
     if (status >= 500) return `The model server had a problem (${status}). Try again later.`
     if (status) return `The model server answered ${status}.`
   }

@@ -130,6 +130,67 @@ describe('testing the model', () => {
   })
 })
 
+describe('the image model', () => {
+  it('uses the main server and key unless it has its own, whose key goes only to its own address', async () => {
+    const me = await createUser()
+    await put(me, '/api/me/ai', { baseUrl: llm.url, model: 'coder', apiKey: 'sk-main' })
+    const same = await put(me, '/api/me/ai', { visionModel: 'seer' })
+    expect((await same.json()).settings).toMatchObject({ vision: false, visionModel: 'seer', visionBaseUrl: null, hasVisionKey: false })
+
+    // A key needs the image model's own address
+    expect((await (await put(me, '/api/me/ai', { visionApiKey: 'sk-vision' })).json()).field).toBe('visionBaseUrl')
+    const own = await put(me, '/api/me/ai', { visionBaseUrl: `${llm.url}/`, visionApiKey: 'sk-vision' })
+    const { settings } = await own.json()
+    expect(settings).toMatchObject({ visionBaseUrl: llm.url, hasVisionKey: true })
+    expect(JSON.stringify(settings)).not.toContain('sk-vision')
+
+    const moved = await put(me, '/api/me/ai', { visionBaseUrl: 'https://elsewhere.example.com/v1' })
+    expect(moved.status).toBe(400)
+    expect((await moved.json()).field).toBe('visionApiKey')
+
+    // Back on the main server, or with no image model, its own key is gone
+    expect((await (await put(me, '/api/me/ai', { visionBaseUrl: null })).json()).settings).toMatchObject({ visionBaseUrl: null, hasVisionKey: false })
+    await put(me, '/api/me/ai', { visionBaseUrl: llm.url, visionApiKey: 'sk-vision' })
+    expect((await (await put(me, '/api/me/ai', { visionModel: null })).json()).settings).toMatchObject({
+      visionModel: null,
+      visionBaseUrl: null,
+      hasVisionKey: false,
+    })
+  })
+
+  it('refuses addresses the main model couldn’t use', async () => {
+    const me = await createUser()
+    await put(me, '/api/me/ai', { baseUrl: llm.url, model: 'coder' })
+    env.ai.allowedHosts = []
+    const res = await put(me, '/api/me/ai', { visionModel: 'seer', visionBaseUrl: 'http://example.com/v1' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).field).toBe('visionBaseUrl')
+  })
+
+  it('is tested with a picture, on its own server with its own key', async () => {
+    const me = await createUser()
+    await put(me, '/api/me/ai', { baseUrl: llm.url, model: 'coder', apiKey: 'sk-main', visionModel: 'seer' })
+    llm.reply = () => ({ text: 'Red' })
+    const res = await call('/api/me/ai/test', { cookie: me.cookie, json: { target: 'vision' } })
+    expect(await res.json()).toEqual({ result: { ok: true, sees: true } })
+    expect(llm.requests[0].body.model).toBe('seer')
+    expect(llm.requests[0].headers.authorization).toBe('Bearer sk-main')
+    expect(JSON.stringify(llm.requests[0].body.messages)).toContain('data:image/png;base64,')
+
+    llm.requests = []
+    await put(me, '/api/me/ai', { visionBaseUrl: llm.url, visionApiKey: 'sk-vision' })
+    llm.reply = () => ({ text: 'I can’t see images.' })
+    expect((await (await call('/api/me/ai/test', { cookie: me.cookie, json: { target: 'vision' } })).json()).result).toEqual({ ok: true, sees: false })
+    expect(llm.requests[0].headers.authorization).toBe('Bearer sk-vision')
+
+    llm.reply = () => ({ status: 400 })
+    expect((await (await call('/api/me/ai/test', { cookie: me.cookie, json: { target: 'vision' } })).json()).result).toEqual({
+      ok: false,
+      error: 'The model server refused the request. Check that the model reads images.',
+    })
+  })
+})
+
 describe('organization AI settings', () => {
   it('are for owners and admins; members and outsiders get 404', async () => {
     const owner = await createUser({ email: 'owner@example.com' })
