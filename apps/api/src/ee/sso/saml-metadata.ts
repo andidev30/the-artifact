@@ -38,10 +38,13 @@ export function parseIdpMetadata(xml: string): Result {
   let doc: Document
   const problems: string[] = []
   try {
-    doc = new DOMParser({ errorHandler: { error: (m: string) => problems.push(m), fatalError: (m: string) => problems.push(m) } }).parseFromString(
-      text,
-      'text/xml',
-    ) as unknown as Document
+    // A fatal error throws a ParseError; errors are collected too, so a document xmldom could only
+    // half read is refused. Warnings are let through.
+    doc = new DOMParser({
+      onError: (level, message) => {
+        if (level !== 'warning') problems.push(message)
+      },
+    }).parseFromString(text, 'text/xml') as unknown as Document
   } catch {
     return { ok: false, error: NOT_METADATA }
   }
