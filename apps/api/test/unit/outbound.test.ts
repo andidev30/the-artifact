@@ -23,6 +23,12 @@ beforeAll(async () => {
       setTimeout(() => res.end('data: two\n\n'), 20)
       return
     }
+    // Headers and a first piece at once, then nothing for longer than any test waits
+    if (req.url === '/stall') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\n\n')
+      return
+    }
     if (req.url === '/slow') return
     res.writeHead(200, { 'content-type': 'text/plain', 'x-encoding-asked': req.headers['accept-encoding'] ?? '' })
     res.end('hello')
@@ -100,8 +106,9 @@ describe('fetchOutbound with stream', () => {
   })
 
   it('errors the body when a piece takes longer than the timeout', async () => {
-    const res = await fetchOutbound(new URL(`${base}/stream`), { ...opts, timeoutMs: 5 })
-    await expect(res.text()).rejects.toThrow()
+    // Long enough for the headers on a slow CI runner; the next piece never comes
+    const res = await fetchOutbound(new URL(`${base}/stall`), { ...opts, timeoutMs: 200 })
+    await expect(res.text()).rejects.toThrow('The address could not be reached.')
   })
 
   it('still refuses addresses that aren’t allowed', async () => {
