@@ -2,7 +2,7 @@
 # Both stages use node:26-slim pinned by digest, so a rebuild gets the same base until Dependabot
 # (.github/dependabot.yml) proposes the next one.
 
-FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /repo
 
 # Install dependencies first so they cache between code changes. Node 26 has no corepack, so pnpm
@@ -19,7 +19,7 @@ RUN pnpm --filter @the-artifact/web build \
  && pnpm --filter @the-artifact/api build \
  && pnpm --filter @the-artifact/api deploy --prod --legacy /out
 
-FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # Headless Chromium renders gallery thumbnails, with no network of its own (see docs/security.md).
 # The headless shell needs no GTK, and it draws with its bundled SwiftShader, so the Mesa/LLVM
